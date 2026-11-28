@@ -382,7 +382,7 @@ async function loadJob() {
   const {job} = await api('/api/job');
   if (!job) return;
   // 누른 버튼과 아래 알림에도 진행률 표시 (위쪽 전송 상태 카드는 스크롤하면 안 보여서)
-  const running = job.state === '대기' || job.state === '전송 중';
+  const running = ['대기', '자막 만드는 중', '전송 중'].includes(job.state);
   const pct = Math.floor(job.progress);
   const mb = `${size(job.sent_bytes || 0)} / ${size(job.total_bytes || 0)}`;
   document.querySelectorAll('.send-b').forEach(b => {
@@ -390,7 +390,7 @@ async function loadJob() {
     b.textContent = mine ? `보내는 중… ${pct}%` : '드라이브로 보내기';
     b.disabled = running;
   });
-  if (running) note(`드라이브로 보내는 중… ${pct}% (${mb})`, 'progress');
+  if (running) note(job.state === '자막 만드는 중' ? '영상 자막 만드는 중…' : `드라이브로 보내는 중… ${pct}% (${mb})`, 'progress');
   else if (jobWasRunning) note(job.state === '완료' ? '드라이브에 다 올렸어요.' : `보내지 못했어요: ${job.error || ''}`, job.state === '완료' ? 'ok' : 'err');
   jobWasRunning = running;
   const cls = job.state === '완료' ? 'ok' : job.state === '실패' ? 'bad' : 'acc';

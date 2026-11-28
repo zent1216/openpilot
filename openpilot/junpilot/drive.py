@@ -106,9 +106,27 @@ class UploadJob:
       for _ in ex.map(one, self.files):
         pass
 
+  def _add_subtitles(self):
+    """저화질 영상이 있으면 구간마다 자막(.srt)을 만들어 같이 올림 (영상과 같은 이름)."""
+    vids = [(n, p) for n, p in self.files if n.endswith("_qcamera.ts")]
+    if not vids:
+      return
+    from openpilot.junpilot import subtitles
+    self.state = "자막 만드는 중"
+    out_dir = os.path.join("/tmp", "junpilot_srt", self.bundle)
+    for name, path in vids:
+      srt = subtitles.for_video(path, out_dir)
+      if srt:
+        self.files.append((name[:-3] + ".srt", srt))
+        self.total_bytes += os.path.getsize(srt)
+
   def run(self):
     cfg = get_config()
     try:
+      try:
+        self._add_subtitles()
+      except Exception:
+        pass  # 자막은 없어도 영상·로그는 올림
       from openpilot.junpilot import gdrive
       if gdrive.connected():
         self.state = "전송 중"

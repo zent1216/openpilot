@@ -271,7 +271,7 @@ class App:
     return files
 
   def send(self, body: dict) -> dict:
-    if self.job and self.job.state in ("대기", "전송 중"):
+    if self.job and self.job.state in ("대기", "자막 만드는 중", "전송 중"):
       raise RuntimeError("이미 전송 중인 작업이 있어요.")
     route = str(body.get("route", ""))
     kinds = [k for k in body.get("kinds", ["qlog"]) if k in ROUTE_FILES] or ["qlog"]
