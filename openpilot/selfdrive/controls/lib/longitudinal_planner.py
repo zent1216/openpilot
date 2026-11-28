@@ -54,6 +54,10 @@ class LongitudinalPlanner:
     personality = sm['selfdriveState'].personality
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
+    # 준파일럿 롱컨: 커브·단속·끼어들기 감속 목표(controlsd 계산)를 크루즈 속도 상한으로
+    jp_target = float(getattr(sm['carControl'].cruiseControl, "junpilotTargetSpeed", 0.0))
+    if jp_target > 0:
+      v_cruise = min(v_cruise, jp_target)
     if sm['controlsState'].forceDecel:
       v_cruise = 0.0
 

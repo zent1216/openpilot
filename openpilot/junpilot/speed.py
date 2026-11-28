@@ -80,6 +80,8 @@ class SpeedPlanner:
     self.debug_t = 0.0
     self.has_lead = False  # controlsd가 넣어 줌 (차간거리 학습용)
     self.lead = None       # controlsd가 넣어 줌: radarState.leadOne
+    self.op_long = False   # controlsd가 넣어 줌: 오파 롱컨 여부
+    self.op_enabled = False
     self.lead_lim = math.inf
     self.cut_lim = math.inf
     self.assist_off_until = 0.0
@@ -111,6 +113,10 @@ class SpeedPlanner:
     s = self.settings
     cruise = CS.cruiseState.enabled
     set_speed = CS.cruiseState.speed
+    if self.op_long:
+      # 롱컨: 오파가 크루즈를 직접 함 → 켜짐은 오파 인게이지, 설정속도는 오파 크루즈 속도(km/h)
+      cruise = self.op_enabled
+      set_speed = float(getattr(CS, "vCruise", 0.0)) * KPH if 0 < getattr(CS, "vCruise", 0.0) < 250 else 0.0
 
     # 운전자 설정속도 기억
     if cruise and not self.cruise_prev:
@@ -210,6 +216,8 @@ class SpeedPlanner:
     한 번 켜지면 충분히 멀어지거나(기준+0.4초) 2초 넘게 벌어질 때까지 유지한다.
     """
     thw = LEAD_THW.get(int(s.get("lead_slowdown", 2)))
+    if self.op_long:
+      thw = None  # 롱컨에서는 오파가 앞차를 직접 따라감
     l = self.lead
     now = self.clock()
     if now < self.assist_off_until:

@@ -210,6 +210,8 @@ class Controls:
     if self.jp_speed is not None:
       self.jp_speed.has_lead = bool(self.sm['longitudinalPlan'].hasLead)
       self.jp_speed.lead = self.sm['radarState'].leadOne if self.sm.valid['radarState'] else None
+      self.jp_speed.op_long = bool(self.CP.openpilotLongitudinalControl)
+      self.jp_speed.op_enabled = bool(CC.enabled)
       jp_target = self.jp_speed.update(CS, self.sm['modelV2'])  # 운전자 설정속도 기억을 위해 항상 호출
       CC.cruiseControl.junpilotTargetSpeed = float(jp_target) if CC.enabled else 0.0
       CC.cruiseControl.junpilotTurnYieldSpeed = float(self.jp_speed.settings.get("turn_yield_kph", 30)) / 3.6

@@ -13,6 +13,9 @@ EventName = log.OnroadEvent.EventName
 NetworkLocation = structs.CarParams.NetworkLocation
 
 
+JP_LONG_TEST_MAX = 60. / 3.6  # 준파일럿: PV5 롱컨 시험 최고 속도 (m/s)
+
+
 class CarEvents:
   def __init__(self, CP: structs.CarParams):
     self.CP = CP
@@ -138,6 +141,12 @@ class CarEvents:
       events.add(EventName.buttonCancel)
     elif CS.gearShifter != GearShifter.drive and CS.gearShifter not in CI.DRIVABLE_GEARS:
       events.add(EventName.wrongGear)
+    # 준파일럿 PV5 롱컨 시험: 60km/h까지만. 넘으면 경고, 65km/h 넘게 켜져 있으면 해제
+    if self.lat_only_capable and self.CP.openpilotLongitudinalControl:
+      if CS.vEgo > JP_LONG_TEST_MAX + 5. / 3.6 and bool(getattr(CC, "enabled", False)):
+        events.add(EventName.cruiseDisabled)
+      elif CS.vEgo > JP_LONG_TEST_MAX:
+        events.add(EventName.speedTooHigh)
     if CS.gearShifter == GearShifter.reverse:
       events.add(EventName.reverseGear)
     if not CS.cruiseState.available:
