@@ -424,6 +424,9 @@ def make_handler(app: App):
           return self._send(200, {"drives": tracker.list_drives(drives_dir())})
         if path.startswith("/api/drives/"):
           return self._send(200, tracker.load_drive(drives_dir(), path.rsplit("/", 1)[1]))
+        if path == "/api/cluster_test":
+          from openpilot.junpilot import cluster_test
+          return self._send(200, cluster_test.status())
         if path == "/api/changelog":
           from openpilot.common.basedir import BASEDIR
           from openpilot.junpilot import changelog
@@ -511,6 +514,13 @@ def make_handler(app: App):
           app.gdrive_login = gdrive.Login()
           app.gdrive_login.start()
           return self._send(200, app.gdrive_login.status())
+        if path == "/api/cluster_test":
+          from openpilot.junpilot import cluster_test
+          if body.get("on"):
+            cluster_test.start()
+          else:
+            cluster_test.stop()
+          return self._send(200, cluster_test.status())
         if path == "/api/gdrive/client":
           try:
             gdrive.set_client(str(body.get("client_id", "")), str(body.get("client_secret", "")))
