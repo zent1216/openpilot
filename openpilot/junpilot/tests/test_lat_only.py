@@ -93,3 +93,24 @@ def test_neutral_disengages_quietly():
   cs.gearShifter = structs.CarState.GearShifter.neutral
   ev = names(ce.update(cs, _cs(), CC(True)))
   assert EventName.buttonCancel in ev and EventName.wrongGear not in ev
+
+
+def _cp_long():
+  return CarInterface.get_params("KIA_PV5", {b: {} for b in range(8)}, [], True, False, False)
+
+
+def test_long_lfa_is_lateral_only_then_set_starts_long():
+  ce = CarEvents(_cp_long())
+  ev = names(ce.update(_cs(lkas=True), _cs(), CC(False)))
+  assert EventName.buttonEnable in ev and ce.lat_only
+  ev = names(ce.update(_cs(), _cs(), CC(True)))
+  assert EventName.gasPressedOverride in ev  # 조향만: 가속·감속 안 함
+  cs = _cs()
+  cs.buttonEvents = [structs.CarState.ButtonEvent(type=BT.decelCruise, pressed=False)]  # SET 뗌
+  ev = names(ce.update(cs, _cs(), CC(True)))
+  assert not ce.lat_only and EventName.gasPressedOverride not in ev
+  # 롱컨 중 브레이크: 롱컨만 끄고 조향 유지
+  cs = _cs()
+  cs.brakePressed = True
+  ev = names(ce.update(cs, _cs(), CC(True)))
+  assert ce.lat_only and EventName.gasPressedOverride in ev

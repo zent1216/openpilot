@@ -116,6 +116,16 @@ class CarEvents:
     if CS.cruiseState.enabled:
       self.lat_only = True
       self.lat_only_frames = 0
+    if self.CP.openpilotLongitudinalControl and enabled:
+      # 롱컨: LFA 버튼은 조향만. 조향만 중에 SET/RES를 누르면 롱컨 시작, 롱컨 중 브레이크는 롱컨만 끄고 조향은 유지
+      if self.lat_only and any(b.type in (ButtonType.accelCruise, ButtonType.decelCruise, ButtonType.setCruise,
+                                          ButtonType.resumeCruise) and not b.pressed for b in CS.buttonEvents):
+        self.lat_only = False
+      elif not self.lat_only and CS.brakePressed:
+        self.lat_only = True
+        self.lat_only_frames = 0
+      if self.lat_only:
+        events.add(EventName.gasPressedOverride)  # 가속·감속은 안 함 (overrideLongitudinal)
     # 다른 이유로 꺼졌으면 상태 정리 (켜는 순간 1초는 기다림)
     if self.lat_only and not enabled and self.lat_only_frames > int(1.0 / DT_CTRL):
       self.lat_only = False
@@ -142,7 +152,7 @@ class CarEvents:
     elif CS.gearShifter != GearShifter.drive and CS.gearShifter not in CI.DRIVABLE_GEARS:
       events.add(EventName.wrongGear)
     # 준파일럿 PV5 롱컨 시험: 60km/h까지만. 넘으면 경고, 65km/h 넘게 켜져 있으면 해제
-    if self.lat_only_capable and self.CP.openpilotLongitudinalControl:
+    if self.lat_only_capable and self.CP.openpilotLongitudinalControl and not self.lat_only:
       if CS.vEgo > JP_LONG_TEST_MAX + 5. / 3.6 and bool(getattr(CC, "enabled", False)):
         events.add(EventName.cruiseDisabled)
       elif CS.vEgo > JP_LONG_TEST_MAX:

@@ -184,6 +184,10 @@ class Car:
     if self.sm['carControl'].enabled and not self.CC_prev.enabled:
       # Use CarState w/ buttons from the step selfdrived enables on
       self.v_cruise_helper.initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)
+    elif (self.CP.openpilotLongitudinalControl and self.sm['carControl'].enabled and self.CC_prev.enabled and
+          self.sm['carControl'].longActive and not self.CC_prev.longActive and not self.CS_prev.gasPressed):
+      # 준파일럿: 조향만(LFA) → SET/RES로 롱컨 시작할 때 크루즈 속도를 지금 속도부터 (가속 페달 뗀 경우는 제외)
+      self.v_cruise_helper.initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)
 
     # TODO: mirror the carState.cruiseState struct?
     CS.vCruise = float(self.v_cruise_helper.v_cruise_kph)
