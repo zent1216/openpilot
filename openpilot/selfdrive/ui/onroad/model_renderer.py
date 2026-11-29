@@ -45,6 +45,8 @@ class ModelRenderer(Widget):
     self._lane_line_probs = np.zeros(4, dtype=np.float32)
     self._road_edge_stds = np.zeros(2, dtype=np.float32)
     self._lead_vehicles = [LeadVehicle(), LeadVehicle()]
+    self._jp_long_active = False
+    self._jp_cutin = None
     self._path_offset_z = HEIGHT_INIT[0]
 
     # Initialize ModelPoints objects
@@ -99,7 +101,11 @@ class ModelRenderer(Widget):
     model = sm['modelV2']
     radar_state = sm['radarState'] if sm.valid['radarState'] else None
     lead_one = radar_state.leadOne if radar_state else None
-    render_lead_indicator = self._longitudinal_control and radar_state is not None
+    # 준파일럿: 앞차 세모는 순정 크루즈일 때도 항상 (평소 흰색, 롱컨 작동 중 파란색), 끼어드는 차는 밝은 회색
+    render_lead_indicator = radar_state is not None
+    self._jp_long_active = bool(sm['carControl'].longActive) if sm.valid['carControl'] else False
+    cs = sm['carState']
+    self._jp_cutin = (cs.junpilotCutInDist, cs.junpilotCutInLat) if getattr(cs, "junpilotCutInSpeed", 0.0) > 0 else None
 
     # Update model data when needed
     model_updated = sm.updated['modelV2']
@@ -140,7 +146,14 @@ class ModelRenderer(Widget):
   def _update_leads(self, radar_state, path_x_array):
     """Update positions of lead vehicles"""
     self._lead_vehicles = [LeadVehicle(), LeadVehicle()]
-    leads = [radar_state.leadOne, radar_state.leadTwo]
+    leads = [radar_state.leadOne, None]  # 준파일럿: 앞차 하나만 (두 번째 자리는 끼어드는 차)
+    if self._jp_cutin is not None:
+      d_cut, y_cut = self._jp_cutin
+      idx = self._get_path_length_idx(path_x_array, d_cut)
+      z = self._path.raw_points[idx, 2] if idx < len(self._path.raw_points) else 0.0
+      point = self._map_to_screen(d_cut, -y_cut, z + self._path_offset_z)
+      if point:
+        self._lead_vehicles[1] = self._update_lead_vehicle(d_cut, 0.0, point, self._rect)
 
     for i, lead_data in enumerate(leads):
       if lead_data and lead_data.present:
@@ -279,13 +292,16 @@ class ModelRenderer(Widget):
       draw_polygon(self._rect, self._path.projected_points, rl.Color(255, 255, 255, 30))
 
   def _draw_lead_indicator(self):
-    # Draw lead vehicles if available
-    for lead in self._lead_vehicles:
+    # 준파일럿: 앞차는 흰색(롱컨 작동 중 파란색), 끼어드는 차는 밝은 회색. 테두리는 어두운 색으로 잘 보이게
+    for i, lead in enumerate(self._lead_vehicles):
       if not lead.glow or not lead.chevron:
         continue
-
-      rl.draw_triangle_fan(lead.glow, len(lead.glow), rl.Color(218, 202, 37, 255))
-      rl.draw_triangle_fan(lead.chevron, len(lead.chevron), rl.Color(201, 34, 49, lead.fill_alpha))
+      if i == 0:
+        fill = rl.Color(40, 140, 255, 240) if self._jp_long_active else rl.Color(255, 255, 255, 235)
+      else:
+        fill = rl.Color(200, 200, 200, 220)
+      rl.draw_triangle_fan(lead.glow, len(lead.glow), rl.Color(0, 0, 0, 140))
+      rl.draw_triangle_fan(lead.chevron, len(lead.chevron), fill)
 
   @staticmethod
   def _get_path_length_idx(pos_x_array: np.ndarray, path_distance: float) -> int:
