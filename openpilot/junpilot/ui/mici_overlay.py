@@ -17,11 +17,11 @@ from openpilot.system.ui.lib.polygon import draw_polygon
 from openpilot.junpilot.traffic import GREEN, NONE, RED, TrafficLight
 
 LANE_COLOR = (55, 138, 221)
-BSM_COLOR = (226, 75, 74)
+BSM_COLOR = (255, 30, 30)  # 진한 빨강 (불투명)
 DEFAULT_LANE_WIDTH = 3.6
 LANE_LINE_PROB = 0.3
 TARGET_LANE_DIST = (4.0, 60.0)
-BSM_WIDTH = 16
+BSM_WIDTH = 34
 
 
 def target_lane_corners(lines: list[np.ndarray], probs: np.ndarray, path: np.ndarray, left: bool, z_off: float) -> np.ndarray | None:
@@ -109,22 +109,34 @@ class JunpilotOverlay:
     pts = pts + np.array([mr._rect.x, mr._rect.y], dtype=np.float32)
     blocked = cs.leftBlindspot if left else cs.rightBlindspot
     color = BSM_COLOR if blocked else LANE_COLOR
-    draw_polygon(rect, pts, rl.Color(*color, int(255 * self.lane_alpha)))
+    a = min(1.0, self.lane_alpha * 2.2) if blocked else self.lane_alpha  # 막힌 차선은 진하게
+    draw_polygon(rect, pts, rl.Color(*color, int(255 * a)))
 
   def _draw_bsm(self, rect, cs):
+    # 준파일럿: 반투명 대신 불투명 빨간 막대 + 흰 테두리 + 경고 세모로 눈에 확 띄게
     t = rl.get_time()
     for i, (spot, blinker) in enumerate(((cs.leftBlindspot, cs.leftBlinker), (cs.rightBlindspot, cs.rightBlinker))):
       target = 0.0
       if spot:
-        # 그쪽 깜빡이를 켜면 빠르게 깜빡여 강하게 경고
-        target = (0.95 if math.sin(t * 2 * math.pi * 4) > 0 else 0.25) if blinker else 0.6
-      self.bsm_alpha[i] = self._ease(self.bsm_alpha[i], target, 0.5)
+        # 그쪽 깜빡이를 켜면 빠르게 깜빡여 더 강하게 경고
+        target = (1.0 if math.sin(t * 2 * math.pi * 4) > 0 else 0.3) if blinker else 1.0
+      self.bsm_alpha[i] = self._ease(self.bsm_alpha[i], target, 0.6)
       if self.bsm_alpha[i] < 0.02:
         continue
+      a = int(255 * self.bsm_alpha[i])
       x = rect.x if i == 0 else rect.x + rect.width - BSM_WIDTH
-      top = rect.y + rect.height * 0.25
-      rl.draw_rectangle_rounded(rl.Rectangle(x, top, BSM_WIDTH, rect.height * 0.75), 0.4, 6,
-                                rl.Color(*BSM_COLOR, int(255 * self.bsm_alpha[i])))
+      top = rect.y + rect.height * 0.12
+      bar = rl.Rectangle(x, top, BSM_WIDTH, rect.height * 0.88)
+      rl.draw_rectangle_rounded(bar, 0.5, 8, rl.Color(*BSM_COLOR, a))
+      rl.draw_rectangle_rounded_lines_ex(bar, 0.5, 8, 3, rl.Color(255, 255, 255, a))
+      # 막대 옆 경고 세모 (!)
+      cx = x + BSM_WIDTH + 34 if i == 0 else x - 34
+      cy = rect.y + rect.height * 0.45
+      tri = [rl.Vector2(cx, cy - 30), rl.Vector2(cx - 30, cy + 24), rl.Vector2(cx + 30, cy + 24)]
+      rl.draw_triangle(tri[0], tri[1], tri[2], rl.Color(*BSM_COLOR, a))
+      rl.draw_triangle_lines(tri[0], tri[1], tri[2], rl.Color(255, 255, 255, a))
+      rl.draw_rectangle_rounded(rl.Rectangle(cx - 4, cy - 14, 8, 24), 0.5, 4, rl.Color(255, 255, 255, a))
+      rl.draw_circle(int(cx), int(cy + 16), 4, rl.Color(255, 255, 255, a))
 
   @staticmethod
   def _draw_gap(rect, gap: int):
