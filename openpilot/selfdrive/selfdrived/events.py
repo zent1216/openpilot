@@ -1008,6 +1008,14 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.WARNING: personality_changed_alert,
   },
 
+  # 준파일럿 롱컨: 이미 켜진 상태(조향만)에서 크루즈만 켜고 끌 때도 오파 켜짐·꺼짐 소리
+  EventName.junpilotLongEngage: {
+    ET.WARNING: EngagementAlert(AudibleAlert.engage),
+  },
+  EventName.junpilotLongDisengage: {
+    ET.WARNING: EngagementAlert(AudibleAlert.disengage),
+  },
+
   EventName.userBookmark: {
     ET.PERMANENT: NormalPermanentAlert("Bookmark Saved", duration=1.5),
   },

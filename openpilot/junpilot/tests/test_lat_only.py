@@ -114,3 +114,14 @@ def test_long_lfa_is_lateral_only_then_set_starts_long():
   cs.brakePressed = True
   ev = names(ce.update(cs, _cs(), CC(True)))
   assert ce.lat_only and EventName.gasPressedOverride in ev
+
+
+def test_long_start_and_brake_sounds():
+  ce = CarEvents(_cp_long())
+  ce.update(_cs(lkas=True), _cs(), CC(False))
+  cs = _cs()
+  cs.buttonEvents = [structs.CarState.ButtonEvent(type=BT.accelCruise, pressed=False)]
+  assert EventName.junpilotLongEngage in names(ce.update(cs, _cs(), CC(True)))
+  cs = _cs()
+  cs.brakePressed = True
+  assert EventName.junpilotLongDisengage in names(ce.update(cs, _cs(), CC(True)))

@@ -121,9 +121,11 @@ class CarEvents:
       if self.lat_only and any(b.type in (ButtonType.accelCruise, ButtonType.decelCruise, ButtonType.setCruise,
                                           ButtonType.resumeCruise) and not b.pressed for b in CS.buttonEvents):
         self.lat_only = False
+        events.add(EventName.junpilotLongEngage)
       elif not self.lat_only and CS.brakePressed:
         self.lat_only = True
         self.lat_only_frames = 0
+        events.add(EventName.junpilotLongDisengage)
       if self.lat_only:
         events.add(EventName.gasPressedOverride)  # 가속·감속은 안 함 (overrideLongitudinal)
     # 다른 이유로 꺼졌으면 상태 정리 (켜는 순간 1초는 기다림)

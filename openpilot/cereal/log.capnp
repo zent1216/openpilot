@@ -140,6 +140,8 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     locationdPermanentErrorDEPRECATED @86;
     paramsdPermanentErrorDEPRECATED @88;
     actuatorsApiUnavailableDEPRECATED @89;
+    junpilotLongEngage @106;    # 준파일럿: 조향만 중 SET/RES로 롱컨 시작 (켜짐 소리)
+    junpilotLongDisengage @107; # 준파일럿: 브레이크로 롱컨만 꺼짐 (꺼짐 소리, 조향은 유지)
   }
 }
 
