@@ -13,7 +13,7 @@ OFFICIAL_SETTINGS = {
   "AlwaysOnDM": {"type": "bool", "label": "운전자 감시 항상 켜기"},
   "RecordFront": {"type": "bool", "label": "운전자 카메라 녹화"},
   "RecordAudio": {"type": "bool", "label": "소리 녹음"},
-  "AlphaLongitudinalEnabled": {"type": "bool", "label": "롱컨 (시험 · 60km/h 이하 · 재부팅 필요)"},
+  "AlphaLongitudinalEnabled": {"type": "bool", "label": "롱컨 (시험 · 80km/h 이하 · 재부팅 필요)"},
   "LanguageSetting": {"type": "choice_str", "label": "화면 언어", "choices": {"ko": "한국어", "en": "English"}},
 }
 
