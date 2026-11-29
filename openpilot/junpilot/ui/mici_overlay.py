@@ -132,9 +132,10 @@ class JunpilotOverlay:
       # 막대 옆 경고 세모 (!)
       cx = x + BSM_WIDTH + 34 if i == 0 else x - 34
       cy = rect.y + rect.height * 0.45
-      tri = [rl.Vector2(cx, cy - 30), rl.Vector2(cx - 30, cy + 24), rl.Vector2(cx + 30, cy + 24)]
-      rl.draw_triangle(tri[0], tri[1], tri[2], rl.Color(*BSM_COLOR, a))
-      rl.draw_triangle_lines(tri[0], tri[1], tri[2], rl.Color(255, 255, 255, a))
+      border = [(cx + 34, cy + 27), (cx, cy - 35), (cx - 34, cy + 27)]
+      tri = [(cx + 29, cy + 24), (cx, cy - 30), (cx - 29, cy + 24)]
+      rl.draw_triangle_fan(border, len(border), rl.Color(255, 255, 255, a))
+      rl.draw_triangle_fan(tri, len(tri), rl.Color(*BSM_COLOR, a))
       rl.draw_rectangle_rounded(rl.Rectangle(cx - 4, cy - 14, 8, 24), 0.5, 4, rl.Color(255, 255, 255, a))
       rl.draw_circle(int(cx), int(cy + 16), 4, rl.Color(255, 255, 255, a))
 
