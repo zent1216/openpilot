@@ -300,17 +300,20 @@ class ModelRenderer(BaseModelRenderer):
     long_on = getattr(self, "_jp_long_active", False)
     lead_rgb = (40, 140, 255) if long_on else (255, 255, 255)
     for i, lead in enumerate(self._lead_bars):
-      if not lead.bar.size or lead.fade_filter.x < 0.02:
+      if not lead.bar.size or lead.fade_filter.x < 0.02 or not np.isfinite(lead.bar).all():
         continue
       a = int(255 * min(1.0, lead.fade_filter.x / 0.8))
       rgb = lead_rgb if i == 0 else (195, 195, 195)
       self._draw_chevron(*self._chevron(lead.bar, offset), rl.Color(*rgb, a))
     lead = self._lead_bars[0]
     dist = getattr(self, "_jp_lead_dist", None)
-    if dist is not None and lead.fade_filter.x > 0.05 and lead.bar.size:
+    if dist is not None and lead.fade_filter.x > 0.05 and lead.bar.size and np.isfinite(lead.bar).all():
       pos = lead.bar[[1, 2]].mean(axis=0) + offset
       text = f"{dist:.0f}m"
       font = gui_app.font(FontWeight.SEMI_BOLD)
       size = measure_text_cached(font, text, 26)
-      rl.draw_text_ex(font, text, rl.Vector2(pos[0] - size.x / 2, pos[1] + 4), 26, 0,
-                      rl.Color(*lead_rgb, int(255 * min(1.0, lead.fade_filter.x / 0.8))))
+      a = int(255 * min(1.0, lead.fade_filter.x / 0.8))
+      p = rl.Vector2(pos[0] - size.x / 2, pos[1] + 4)
+      # 거리 글자는 흰색 + 그림자 (파란 세모·초록 경로 위에서도 잘 보이게)
+      rl.draw_text_ex(font, text, rl.Vector2(p.x + 2, p.y + 2), 26, 0, rl.Color(0, 0, 0, int(a * 0.8)))
+      rl.draw_text_ex(font, text, p, 26, 0, rl.Color(255, 255, 255, a))

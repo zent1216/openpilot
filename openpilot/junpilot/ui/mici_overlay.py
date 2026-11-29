@@ -125,13 +125,13 @@ class JunpilotOverlay:
         continue
       a = int(255 * self.bsm_alpha[i])
       x = rect.x if i == 0 else rect.x + rect.width - BSM_WIDTH
-      top = rect.y + rect.height * 0.12
-      bar = rl.Rectangle(x, top, BSM_WIDTH, rect.height * 0.88)
+      top = rect.y + rect.height * 0.38  # 위쪽 속도 글자와 안 겹치게
+      bar = rl.Rectangle(x, top, BSM_WIDTH, rect.y + rect.height - top)
       rl.draw_rectangle_rounded(bar, 0.5, 8, rl.Color(*BSM_COLOR, a))
       rl.draw_rectangle_rounded_lines_ex(bar, 0.5, 8, 3, rl.Color(255, 255, 255, a))
       # 막대 옆 경고 세모 (!)
       cx = x + BSM_WIDTH + 34 if i == 0 else x - 34
-      cy = rect.y + rect.height * 0.45
+      cy = rect.y + rect.height * 0.64
       border = [(cx + 34, cy + 27), (cx, cy - 35), (cx - 34, cy + 27)]
       tri = [(cx + 29, cy + 24), (cx, cy - 30), (cx - 29, cy + 24)]
       rl.draw_triangle_fan(border, len(border), rl.Color(255, 255, 255, a))
