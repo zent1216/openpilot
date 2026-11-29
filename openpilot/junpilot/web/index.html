@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>준파일럿</title>
 <style>
-  :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --text:#e8eaee; --dim:#8b92a0; --acc:#ff8a3d; --ok:#3ecf8e; --bad:#ff5d5d; }
+  :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --text:#e8eaee; --dim:#8b92a0; --acc:#3d8bff; --ok:#3ecf8e; --bad:#ff5d5d; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; }
   header { position:sticky; top:0; background:var(--bg); padding:14px 16px 0; z-index:2; }
@@ -24,7 +24,7 @@
   .k { color:var(--dim); } .v { text-align:right; word-break:break-all; }
   .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; background:#2a2f3a; color:var(--dim); }
   .pill.ok { background:#163a2b; color:var(--ok); } .pill.bad { background:#3d1c1c; color:var(--bad); } .pill.acc { background:#3d2616; color:var(--acc); }
-  button.b { background:var(--acc); color:#1a1205; border:0; border-radius:10px; padding:11px 14px; font-weight:700; font-size:15px; width:100%; }
+  button.b { background:var(--acc); color:#fff; border:0; border-radius:10px; padding:11px 14px; font-weight:700; font-size:15px; width:100%; }
   button.b.ghost { background:#262a33; color:var(--text); font-weight:600; }
   button.b.danger { background:#c8392f; color:#fff; font-weight:700; }
   button.b:disabled { opacity:.45; }
@@ -38,7 +38,7 @@
   .msg { padding:10px 12px; border-radius:8px; margin-bottom:12px; font-size:14px; }
   .msg.err { background:#3d1c1c; color:#ffb3b3; } .msg.ok { background:#163a2b; color:#9ff0c9; } .msg.info { background:#262a33; color:var(--dim); }
   .route { padding:10px 0; border-top:1px solid var(--line); }
-  .route a { color: var(--acc, #ff8a3d); text-decoration: none; font-weight: 700; }
+  .route a { color: var(--acc, #3d8bff); text-decoration: none; font-weight: 700; }
   .route:first-of-type { border-top:0; }
   .route .top { display:flex; justify-content:space-between; gap:8px; }
   .route .name { font-family:ui-monospace, monospace; font-size:13px; }
@@ -247,14 +247,14 @@ async function updateAct(kind) {
   try {
     const j = await post('/api/update/' + kind);
     if (!j.ok) { note('업데이트 프로그램이 응답하지 않아요. 잠시 뒤 다시 시도하거나 복구 페이지를 써 주세요.', 'err'); return; }
-    note(kind === 'download' ? '업데이트를 받고 있어요. 다 받으면 재부팅 버튼이 주황색으로 바뀌어요.' : '새 버전을 확인하고 있어요.', 'progress');
+    note(kind === 'download' ? '업데이트를 받고 있어요. 다 받으면 재부팅 버튼이 파란색으로 바뀌어요.' : '새 버전을 확인하고 있어요.', 'progress');
     for (let i = 0; i < 200; i++) {  // 받기는 몇 분 걸릴 수 있음
       await new Promise(r => setTimeout(r, 3000));
       let d;
       try { await loadStatus(); d = (await api('/api/status')).device; } catch { continue; }
       if (i < 2 || /checking|downloading|finalizing/.test(d.UpdaterState || '')) continue;
-      if (d.UpdateAvailable) note('업데이트를 다 받았어요. 주황색 재부팅 버튼을 눌러 적용하세요.', 'ok');
-      else if (d.UpdaterFetchAvailable) note('새 버전이 있어요. 주황색 업데이트 받기 버튼을 눌러 주세요.', 'info');
+      if (d.UpdateAvailable) note('업데이트를 다 받았어요. 파란색 재부팅 버튼을 눌러 적용하세요.', 'ok');
+      else if (d.UpdaterFetchAvailable) note('새 버전이 있어요. 파란색 업데이트 받기 버튼을 눌러 주세요.', 'info');
       else note('이미 최신 버전이에요.', 'ok');
       break;
     }
@@ -334,7 +334,7 @@ async function loadStatus() {
       + `<details style="margin-top:8px"><summary class="k">펌웨어 값 (${c.fw.length}개)</summary><div class="fw">${c.fw.map(f => esc(`${f.ecu} 0x${f.address.toString(16)}${f.subAddress?'/'+f.subAddress:''}  ${f.version}`)).join('\n')}</div></details>`;
   fetch('/api/app/version').then(r => r.json()).then(v => { $('#app-dl').textContent = v.versionCode ? `휴대폰 앱 내려받기 (1.0.${v.versionCode})` : '휴대폰 앱 내려받기'; }).catch(() => {});
   const st = {idle: '대기 중', 'checking...': '확인하는 중…', 'downloading...': '받는 중…', 'finalizing update...': '설치 준비 중…'}[d.UpdaterState] || d.UpdaterState || '-';
-  // 지금 할 일만 주황색: 새 버전이 있으면 '업데이트 받기', 다 받았으면 '재부팅'
+  // 지금 할 일만 파란색: 새 버전이 있으면 '업데이트 받기', 다 받았으면 '재부팅'
   const busy = /checking|downloading|finalizing/.test(d.UpdaterState || '');
   // 받는 중이면 상태 탭을 보는 동안 3초마다 진행률 갱신
   clearTimeout(window.updPoll);
