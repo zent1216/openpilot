@@ -830,6 +830,7 @@ struct SelfdriveState {
 
   # configurable driving settings
   personality @11 :LongitudinalPersonality;
+  junpilotGap @14 :UInt8;  # 준파일럿: 롱컨 차간거리 1~4단계 (순정처럼 4단계, 0이면 원래 3단계 성향 사용)
 
   enum AudibleAlert {
     none @0;

@@ -78,6 +78,10 @@ def get_T_FOLLOW(personality=log.LongitudinalPersonality.standard):
   else:
     raise NotImplementedError("Longitudinal personality not supported")
 
+# 준파일럿: 순정처럼 차간거리 4단계 (계기판 막대 1~4칸). 단계 → 차간 시간(초)
+JP_GAP_T_FOLLOW = {1: 1.0, 2: 1.3, 3: 1.6, 4: 2.0}
+
+
 def get_stopped_equivalence_factor(v_lead):
   return (v_lead**2) / (2 * COMFORT_BRAKE)
 
@@ -307,8 +311,8 @@ class LongitudinalMpc:
     lead_xv = self.extrapolate_lead(x_lead, v_lead, a_lead, a_lead_tau)
     return lead_xv
 
-  def update(self, radarstate, personality=log.LongitudinalPersonality.standard):
-    t_follow = get_T_FOLLOW(personality)
+  def update(self, radarstate, personality=log.LongitudinalPersonality.standard, jp_gap=0):
+    t_follow = JP_GAP_T_FOLLOW.get(jp_gap) or get_T_FOLLOW(personality)
 
     lead_xv_0 = self.process_lead(radarstate.leadOne)
     lead_xv_1 = self.process_lead(radarstate.leadTwo)

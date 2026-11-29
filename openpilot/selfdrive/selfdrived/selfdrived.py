@@ -19,6 +19,7 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.selfdrive.car.car_events import CarEvents
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.events import Events, ET
+import openpilot.selfdrive.selfdrived.events as events_mod
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
@@ -44,6 +45,10 @@ AlertLevel = log.DriverMonitoringState.AlertLevel
 MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
+
+
+# 준파일럿: 4단계 → 화면용 3단계 성향 (1: 가깝게, 2·3: 보통, 4: 멀게)
+JP_GAP_PERSONALITY = {1: 0, 2: 1, 3: 1, 4: 2}
 
 
 class SelfdriveD:
@@ -125,6 +130,15 @@ class SelfdriveD:
     self.logged_comm_issue = None
     self.not_running_prev = None
     self.personality = self.params.get("LongitudinalPersonality", return_default=True)
+    # 준파일럿: PV5 롱컨은 순정처럼 차간거리 4단계 (0이면 오파 원래 3단계)
+    self.jp_gap = 0
+    if self.CP.carFingerprint == "KIA_PV5" and self.CP.openpilotLongitudinalControl:
+      try:
+        from openpilot.junpilot import store
+        self.jp_gap = int(store.get_settings().get("long_gap", 4))
+      except Exception:
+        self.jp_gap = 4
+    events_mod.JP_GAP_NOW[0] = self.jp_gap
     self.recalibrating_seen = False
     self.startup_cruise_checked = False
     self.dm_lockout_set = False
@@ -464,7 +478,17 @@ class SelfdriveD:
         self.events.add(EventName.modeldLagging)
 
     # Decrement personality on distance button press
-    if self.CP.openpilotLongitudinalControl:
+    if self.CP.openpilotLongitudinalControl and self.jp_gap:
+      # 준파일럿 (PV5): 순정처럼 4단계, 누를 때마다 4→3→2→1→4
+      if any(not be.pressed and be.type == ButtonType.gapAdjustCruise for be in CS.buttonEvents):
+        self.jp_gap = 4 if self.jp_gap <= 1 else self.jp_gap - 1
+        self.personality = JP_GAP_PERSONALITY[self.jp_gap]
+        self.params.put('LongitudinalPersonality', self.personality)
+        from openpilot.junpilot import store
+        store.set_settings({"long_gap": self.jp_gap})
+        events_mod.JP_GAP_NOW[0] = self.jp_gap
+        self.events.add(EventName.personalityChanged)
+    elif self.CP.openpilotLongitudinalControl:
       if any(not be.pressed and be.type == ButtonType.gapAdjustCruise for be in CS.buttonEvents):
         self.personality = (self.personality - 1) % 3
         self.params.put('LongitudinalPersonality', self.personality)
@@ -540,6 +564,7 @@ class SelfdriveD:
     ss.state = self.state_machine.state
     ss.engageable = not self.events.contains(ET.NO_ENTRY)
     ss.personality = self.personality
+    ss.junpilotGap = self.jp_gap
 
     ss.alertText1 = self.AM.current_alert.alert_text_1
     ss.alertText2 = self.AM.current_alert.alert_text_2
@@ -576,6 +601,16 @@ class SelfdriveD:
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
       self.personality = self.params.get("LongitudinalPersonality", return_default=True)
+      if self.jp_gap:
+        try:
+          from openpilot.junpilot import store
+          g = int(store.get_settings().get("long_gap", self.jp_gap))
+          if 1 <= g <= 4 and g != self.jp_gap:  # 관리 페이지에서 바꾼 값
+            self.jp_gap = g
+            self.personality = JP_GAP_PERSONALITY[g]
+            events_mod.JP_GAP_NOW[0] = g
+        except Exception:
+          pass
       time.sleep(0.1)
 
   def run(self):

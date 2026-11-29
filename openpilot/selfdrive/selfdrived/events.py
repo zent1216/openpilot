@@ -375,7 +375,12 @@ def longitudinal_maneuver_alert(CP: car.CarParams, CS: car.CarState, sm: messagi
                Priority.LOW, VisualAlert.none, audible_alert, 0.2)
 
 
+JP_GAP_NOW = [0]  # 준파일럿: selfdrived가 넣어 주는 차간거리 4단계 (0이면 원래 3단계)
+
+
 def personality_changed_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  if JP_GAP_NOW[0]:
+    return NormalPermanentAlert(f"Following Distance: {JP_GAP_NOW[0]}", duration=1.5)
   personality = str(personality).title()
   return NormalPermanentAlert(f"Driving Personality: {personality}", duration=1.5)
 

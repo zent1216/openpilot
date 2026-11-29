@@ -236,6 +236,8 @@ class Controls:
     hudControl.lanesVisible = CC.enabled
     hudControl.leadVisible = self.sm['longitudinalPlan'].hasLead
     hudControl.leadDistanceBars = self.sm['selfdriveState'].personality.raw + 1
+    if self.sm['selfdriveState'].junpilotGap:
+      hudControl.leadDistanceBars = self.sm['selfdriveState'].junpilotGap  # 준파일럿: 계기판 막대 1~4칸
     hudControl.visualAlert = self.sm['selfdriveState'].alertHudVisual
 
     hudControl.rightLaneVisible = True

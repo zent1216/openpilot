@@ -166,6 +166,7 @@ PATTERNS: list[tuple[re.Pattern, str]] = [
   (re.compile(r"^(\d+)% used$"), r"\1% 사용 중"),
   (re.compile(r"^([\d.]+)% frames dropped$"), r"프레임 \1% 누락"),
   (re.compile(r"^Driving Personality: (.+)$"), r"주행 성향: \1"),
+  (re.compile(r"^Following Distance: (\d)$"), r"차간거리 \1단계"),
   (re.compile(r"^Remount Device \((.+)\)$"), r"기기를 다시 다세요 (\1)"),
   (re.compile(r"^Angle offset too high \((.+)\)$"), r"각도 오차가 커요 (\1)"),
   (re.compile(r"^Check tires, pressure, or alignment \((.+)\)$"), r"타이어·공기압·얼라인먼트를 확인하세요 (\1)"),
