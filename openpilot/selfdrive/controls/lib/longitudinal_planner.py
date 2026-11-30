@@ -36,6 +36,8 @@ def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt):
 
 class LongitudinalPlanner:
   def __init__(self, CP, init_v=0.0, init_a=0.0, dt=DT_MDL):
+    self.jp_decel = 1
+    self.jp_decel_frame = 0
     self.CP = CP
     self.mpc = LongitudinalMpc(dt=dt)
     self.fcw = False
@@ -88,7 +90,15 @@ class LongitudinalPlanner:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
-    self.mpc.update(sm['radarState'], personality=personality, jp_gap=int(getattr(sm['selfdriveState'], "junpilotGap", 0)))
+    if self.jp_decel_frame % 100 == 0:  # 1초마다 설정 읽기
+      try:
+        from openpilot.junpilot import store
+        self.jp_decel = int(store.get_settings().get("long_decel", 0))
+      except Exception:
+        self.jp_decel = 1
+    self.jp_decel_frame += 1
+    self.mpc.update(sm['radarState'], personality=personality, jp_gap=int(getattr(sm['selfdriveState'], "junpilotGap", 0)),
+                    jp_decel=self.jp_decel)
 
     self.v_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.v_solution)
     self.a_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.a_solution)

@@ -82,6 +82,10 @@ def get_T_FOLLOW(personality=log.LongitudinalPersonality.standard):
 JP_GAP_T_FOLLOW = {1: 0.6, 2: 1.0, 3: 1.45, 4: 1.9}
 # 준파일럿: 가까운 단계는 멈췄을 때·저속 간격(기본 6m)도 줄임 → 1단계 4m, 2단계 5m (앞차를 그만큼 멀리 있는 것처럼 계산)
 JP_GAP_STOP_SHIFT = {1: 2.0, 2: 1.0}
+# 준파일럿 '감속 시작' (0 일찍 부드럽게, 1 보통, 2 늦게=예전): 앞차에 다가가는 중이면 간격(초)을 잠깐 늘려 감속을 일찍 시작.
+# 다가가는 속도 4m/s(약 15km/h)에서 최대치, 다가가지 않으면 0 → 따라갈 때 간격은 그대로
+JP_DECEL_EXTRA_T = {0: 0.8, 1: 0.4, 2: 0.0}
+JP_DECEL_CLOSING_FULL = 4.0
 
 
 def get_stopped_equivalence_factor(v_lead):
@@ -225,6 +229,7 @@ class LongitudinalMpc:
     self.source = LongitudinalPlanSource.cruise
 
   def reset(self):
+    self.jp_extra_t = 0.0
     self.solver.reset()
 
     self.x_sol = np.zeros((N+1, X_DIM))
@@ -313,8 +318,16 @@ class LongitudinalMpc:
     lead_xv = self.extrapolate_lead(x_lead, v_lead, a_lead, a_lead_tau)
     return lead_xv
 
-  def update(self, radarstate, personality=log.LongitudinalPersonality.standard, jp_gap=0):
+  def update(self, radarstate, personality=log.LongitudinalPersonality.standard, jp_gap=0, jp_decel=2):
     t_follow = JP_GAP_T_FOLLOW.get(jp_gap) or get_T_FOLLOW(personality)
+    if jp_gap and radarstate.leadOne.present:
+      closing = max(self.x0[1] - radarstate.leadOne.vLead, 0.0)
+      extra = JP_DECEL_EXTRA_T.get(jp_decel, 0.0) * min(closing / JP_DECEL_CLOSING_FULL, 1.0)
+    else:
+      extra = 0.0
+    # 간격이 갑자기 바뀌지 않게 (늘릴 때 초당 0.5초, 줄일 때 초당 0.3초까지)
+    self.jp_extra_t = float(np.clip(extra, self.jp_extra_t - 0.3 * DT_MDL, self.jp_extra_t + 0.5 * DT_MDL))
+    t_follow += self.jp_extra_t
 
     lead_xv_0 = self.process_lead(radarstate.leadOne)
     lead_xv_1 = self.process_lead(radarstate.leadTwo)

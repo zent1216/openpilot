@@ -40,6 +40,8 @@ JUNPILOT_SETTINGS = {
   "long_gap": {"type": "int", "default": 4, "min": 1, "max": 4, "label": "롱컨 차간거리 (1~4단계)", "ready": True},
   "long_accel": {"type": "choice", "default": 1, "choices": ["천천히", "보통", "빠름"],
                  "label": "롱컨 가속 반응 (앞차가 출발·멀어질 때)", "ready": True},
+  "long_decel": {"type": "choice", "default": 0, "choices": ["일찍 부드럽게", "보통", "늦게"],
+                 "label": "롱컨 감속 시작 (앞차에 다가갈 때)", "ready": True},
   "lead_slowdown": {"type": "choice", "default": 2, "choices": ["끔", "1.0초", "1.2초", "1.5초"],
                     "label": "앞차에 붙으면 미리 감속", "ready": True},
   "cutin_slowdown": {"type": "bool", "default": True, "label": "옆 차 끼어들기 감속", "ready": True},
