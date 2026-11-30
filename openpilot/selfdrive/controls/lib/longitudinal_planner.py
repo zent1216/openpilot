@@ -20,6 +20,8 @@ J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
 A_CRUISE_MIN = -0.5
 AGGRESSIVE_ACCEL_BOOST = 0.1  # m/s^2
+# 준파일럿: 성향(가속 반응 설정)별로 주행 모델 가속을 앞차·크루즈 계획 쪽으로 얼마나 올릴지 (aggressive=빠름, standard=보통)
+JP_ACCEL_BOOST = {log.LongitudinalPersonality.aggressive: 1.0, log.LongitudinalPersonality.standard: 0.6}
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
 
@@ -114,6 +116,14 @@ class LongitudinalPlanner:
 
     self.a_cruise = get_cruise_accel(v_cruise, v_ego, self.a_cruise, self.output_a_target, self.dt)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
+
+    # 준파일럿 (PV5 롱컨) '가속 반응': 주행 모델(e2e)이 가속 쪽인데 앞차·크루즈 계획이 더 가속해도 된다고 하면,
+    # 그만큼 모델 값을 올려줌 (보통 60%, 빠름 100%). 모델이 감속하려는 경우(신호·정지·커브)는 그대로
+    jp_boost = JP_ACCEL_BOOST.get(int(getattr(personality, "raw", personality)), 0.0) if int(getattr(sm['selfdriveState'], "junpilotGap", 0)) else 0.0
+    if jp_boost > 0.0 and output_a_target_e2e >= 0.0:
+      allowed = min(output_a_target_mpc, self.a_cruise)
+      if allowed > output_a_target_e2e:
+        output_a_target_e2e += jp_boost * (allowed - output_a_target_e2e)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),

@@ -16,12 +16,14 @@ class LongIndicator(Widget):
     self._txt_lead_car = (self._texture('car', 35, 27), self._texture('car_green', 50, 42))
     self._txt_distance = [(self._texture('distance_1', 32, 7), self._texture('distance_1_green', 60, 35)),
                           (self._texture('distance_2', 40, 9), self._texture('distance_2_green', 68, 37)),
-                          (self._texture('distance_3', 48, 11), self._texture('distance_3_green', 76, 39))]
+                          (self._texture('distance_3', 48, 11), self._texture('distance_3_green', 76, 39)),
+                          # 준파일럿: 순정처럼 4단계 (4번째 막대는 3번째 그림을 넓혀서)
+                          (self._texture('distance_3', 56, 13), self._texture('distance_3_green', 80, 41))]
     self._alpha_filter = FirstOrderFilter(0.0, 0.05, 1 / gui_app.target_fps)
     # crossfade between states, a white and a green filter per icon
     self._lead_car_filters = (FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps), FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps))
     self._distance_filters = [(FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps), FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps))
-                              for _ in range(3)]
+                              for _ in range(4)]
     self._personality: int | None = None
     self._personality_changed_time = -HIGHLIGHT_TIME
     self._should_draw = False
@@ -68,6 +70,10 @@ class LongIndicator(Widget):
     sm = ui_state.sm
     now = rl.get_time()
     personality = sm['selfdriveState'].personality.raw if ui_state.started else ui_state.personality_param
+    jp_gap = int(getattr(sm['selfdriveState'], "junpilotGap", 0)) if ui_state.started else 0
+    if 1 <= jp_gap <= 4:
+      personality = jp_gap - 1  # 준파일럿: 차간거리 4단계 (계기판과 같은 단계)
+    n_bars = 4 if 1 <= jp_gap <= 4 else 3
     if self._personality is not None and personality != self._personality:
       self._personality_changed_time = now
     self._personality = personality
@@ -77,7 +83,8 @@ class LongIndicator(Widget):
     highlight = now - self._personality_changed_time < HIGHLIGHT_TIME
 
     count = personality + 1
-    for i, ((white, green), y, (active_f, green_f)) in enumerate(zip(self._txt_distance, (122, 136, 152), self._distance_filters, strict=True)):
+    for i, ((white, green), y, (active_f, green_f)) in enumerate(zip(self._txt_distance[:n_bars], (122, 136, 152, 168)[:n_bars],
+                                                                     self._distance_filters[:n_bars], strict=True)):
       active = active_f.update(float(i < count))
       green_alpha = green_f.update(float(highlight and i == count - 1))
       self._draw_centered(white, rect, y, (0.35 * (1 - active) + 0.9 * (active - green_alpha)) * alpha)

@@ -48,7 +48,16 @@ IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
 
 
 # 준파일럿: 4단계 → 화면용 3단계 성향 (1: 가깝게, 2·3: 보통, 4: 멀게)
-JP_GAP_PERSONALITY = {1: 0, 2: 1, 3: 1, 4: 2}
+# 준파일럿: 차간거리(초)는 단계로 정하고, 성향(가속 반응)은 '롱컨 가속 반응' 설정으로 (0 천천히, 1 보통, 2 빠름)
+JP_ACCEL_PERSONALITY = {0: 2, 1: 1, 2: 0}  # → relaxed / standard / aggressive
+
+
+def jp_accel_personality() -> int:
+  try:
+    from openpilot.junpilot import store
+    return JP_ACCEL_PERSONALITY.get(int(store.get_settings().get("long_accel", 1)), 1)
+  except Exception:
+    return 1
 
 
 class SelfdriveD:
@@ -132,12 +141,14 @@ class SelfdriveD:
     self.personality = self.params.get("LongitudinalPersonality", return_default=True)
     # 준파일럿: PV5 롱컨은 순정처럼 차간거리 4단계 (0이면 오파 원래 3단계)
     self.jp_gap = 0
+    self.jp_cam_gap_prev = 0
     if self.CP.carFingerprint == "KIA_PV5" and self.CP.openpilotLongitudinalControl:
       try:
         from openpilot.junpilot import store
         self.jp_gap = int(store.get_settings().get("long_gap", 4))
       except Exception:
         self.jp_gap = 4
+      self.personality = jp_accel_personality()
     events_mod.JP_GAP_NOW[0] = self.jp_gap
     self.recalibrating_seen = False
     self.startup_cruise_checked = False
@@ -479,15 +490,22 @@ class SelfdriveD:
 
     # Decrement personality on distance button press
     if self.CP.openpilotLongitudinalControl and self.jp_gap:
-      # 준파일럿 (PV5): 순정처럼 4단계, 누를 때마다 4→3→2→1→4
-      if any(not be.pressed and be.type == ButtonType.gapAdjustCruise for be in CS.buttonEvents):
-        self.jp_gap = 4 if self.jp_gap <= 1 else self.jp_gap - 1
-        self.personality = JP_GAP_PERSONALITY[self.jp_gap]
-        self.params.put('LongitudinalPersonality', self.personality)
+      # 준파일럿 (PV5): 순정처럼 4단계. 카메라(순정)가 버튼으로 바꾼 단계를 그대로 따라감 → 계기판 단계와 항상 같음.
+      # 카메라 단계를 모를 때만 직접 4→3→2→1→4
+      cam_gap = int(getattr(CS, "junpilotCruiseGap", 0))
+      new_gap = self.jp_gap
+      if 1 <= cam_gap <= 4:
+        new_gap = cam_gap
+      elif any(not be.pressed and be.type == ButtonType.gapAdjustCruise for be in CS.buttonEvents):
+        new_gap = 4 if self.jp_gap <= 1 else self.jp_gap - 1
+      if new_gap != self.jp_gap:
+        self.jp_gap = new_gap
         from openpilot.junpilot import store
         store.set_settings({"long_gap": self.jp_gap})
         events_mod.JP_GAP_NOW[0] = self.jp_gap
-        self.events.add(EventName.personalityChanged)
+        if not (1 <= cam_gap <= 4) or self.jp_cam_gap_prev:  # 카메라 값을 처음 받아 맞출 때는 알림 없이
+          self.events.add(EventName.personalityChanged)
+      self.jp_cam_gap_prev = cam_gap if 1 <= cam_gap <= 4 else 0
     elif self.CP.openpilotLongitudinalControl:
       if any(not be.pressed and be.type == ButtonType.gapAdjustCruise for be in CS.buttonEvents):
         self.personality = (self.personality - 1) % 3
@@ -607,8 +625,8 @@ class SelfdriveD:
           g = int(store.get_settings().get("long_gap", self.jp_gap))
           if 1 <= g <= 4 and g != self.jp_gap:  # 관리 페이지에서 바꾼 값
             self.jp_gap = g
-            self.personality = JP_GAP_PERSONALITY[g]
             events_mod.JP_GAP_NOW[0] = g
+          self.personality = jp_accel_personality()
         except Exception:
           pass
       time.sleep(0.1)

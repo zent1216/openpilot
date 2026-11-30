@@ -79,7 +79,7 @@ def get_T_FOLLOW(personality=log.LongitudinalPersonality.standard):
     raise NotImplementedError("Longitudinal personality not supported")
 
 # 준파일럿: 순정처럼 차간거리 4단계 (계기판 막대 1~4칸). 단계 → 차간 시간(초)
-JP_GAP_T_FOLLOW = {1: 1.0, 2: 1.3, 3: 1.6, 4: 2.0}
+JP_GAP_T_FOLLOW = {1: 0.8, 2: 1.2, 3: 1.6, 4: 2.1}
 
 
 def get_stopped_equivalence_factor(v_lead):
