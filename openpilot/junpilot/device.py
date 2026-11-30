@@ -39,6 +39,16 @@ class Device:
     out = {k: self.params.get(k) for k in ("Version", "GitBranch", "GitCommit", "DongleId", "UpdaterState",
                                              "UpdaterCurrentDescription", "UpdaterNewDescription")}
     out["UpdateAvailable"] = self.params.get_bool("UpdateAvailable")
+    # 재부팅으로 이미 적용돼 새 버전이 지금 버전과 같아졌으면, 남아 있는 '받기 완료' 기록을 지운다
+    cur, new = out.get("UpdaterCurrentDescription"), out.get("UpdaterNewDescription")
+    if out["UpdateAvailable"] and cur and new and cur == new:
+      try:
+        self.params.put_bool("UpdateAvailable", False)
+        self.params.remove("UpdaterNewDescription")
+      except Exception:
+        pass
+      out["UpdateAvailable"] = False
+      out["UpdaterNewDescription"] = None
     out["UpdaterFetchAvailable"] = self.params.get_bool("UpdaterFetchAvailable")
     out["UpdateFailedCount"] = self.params.get("UpdateFailedCount") or 0
     out["car"] = None
