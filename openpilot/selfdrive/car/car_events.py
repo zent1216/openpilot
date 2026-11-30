@@ -25,6 +25,8 @@ class CarEvents:
     self.lat_only_capable = CP.carFingerprint == "KIA_PV5"
     self.lat_only = False
     self.lat_only_frames = 0
+    self.jp_cam_off_frames = 0
+    self.jp_btn_wait = 0
     self.low_speed_alert = False
     self.no_steer_warning = False
     self.silent_steer_warning = True
@@ -117,29 +119,28 @@ class CarEvents:
       self.lat_only = True
       self.lat_only_frames = 0
     if self.CP.openpilotLongitudinalControl:
-      # 롱컨: 크루즈(메인) 버튼을 떼면 순정처럼 바로 켬. 롱컨 중에 누르면 끔
-      for b in CS.buttonEvents:
-        if b.type == ButtonType.mainCruise and not b.pressed:
-          if not enabled:
-            self.lat_only = False
-            events.add(EventName.buttonEnable)
-          elif self.lat_only:
-            self.lat_only = False
-            events.add(EventName.junpilotLongEngage)
-          else:
-            events.add(EventName.buttonCancel)
-          return
-    if self.CP.openpilotLongitudinalControl and enabled:
-      # 롱컨: LFA 버튼은 조향만. 조향만 중에 SET/RES를 누르면 롱컨 시작, 롱컨 중 브레이크는 롱컨만 끄고 조향은 유지
-      if self.lat_only and any(b.type in (ButtonType.accelCruise, ButtonType.decelCruise, ButtonType.setCruise,
-                                          ButtonType.resumeCruise) and not b.pressed for b in CS.buttonEvents):
-        self.lat_only = False
-        events.add(EventName.junpilotLongEngage)
-      elif not self.lat_only and CS.brakePressed:
+      # 롱컨: 켜고 끄는 건 순정(카메라) 크루즈를 그대로 따라감 → 계기판 크루즈 표시와 항상 같음.
+      # 버튼(크루즈·SET·RES·취소)은 카메라가 순정과 똑같이 처리하고, 오파는 그 결과만 봄.
+      cam = bool(getattr(CS, "junpilotCamCruise", False))
+      cruise_btn_up = any(b.type in (ButtonType.mainCruise, ButtonType.accelCruise, ButtonType.decelCruise,
+                                     ButtonType.setCruise, ButtonType.resumeCruise) and not b.pressed for b in CS.buttonEvents)
+      # 버튼을 뗀 뒤 1초 안에 순정 크루즈가 켜져 있으면 켬 (판다도 버튼을 뗄 때 허용하므로 그 뒤에 켜야 함)
+      self.jp_btn_wait = int(1.0 / DT_CTRL) if cruise_btn_up else max(self.jp_btn_wait - 1, 0)
+      if cam and self.jp_btn_wait > 0:
+        self.jp_btn_wait = 0
+        if not enabled:
+          self.lat_only = False
+          events.add(EventName.buttonEnable)
+        elif self.lat_only:
+          self.lat_only = False
+          events.add(EventName.junpilotLongEngage)
+      self.jp_cam_off_frames = 0 if cam else self.jp_cam_off_frames + 1
+      if enabled and not self.lat_only and (CS.brakePressed or self.jp_cam_off_frames > int(0.2 / DT_CTRL)):
+        # 브레이크(바로) 또는 순정 크루즈가 꺼지거나 멈춤 → 롱컨만 끄고 조향은 유지
         self.lat_only = True
         self.lat_only_frames = 0
         events.add(EventName.junpilotLongDisengage)
-      if self.lat_only:
+      if enabled and self.lat_only:
         events.add(EventName.gasPressedOverride)  # 가속·감속은 안 함 (overrideLongitudinal)
     # 다른 이유로 꺼졌으면 상태 정리 (켜는 순간 1초는 기다림)
     if self.lat_only and not enabled and self.lat_only_frames > int(1.0 / DT_CTRL):
@@ -212,14 +213,15 @@ class CarEvents:
       events.add(EventName.invalidLkasSetting)
     if CS.lowSpeedAlert:
       events.add(EventName.belowSteerSpeed)
-    if CS.buttonEnable:
+    jp_cam_follow = self.lat_only_capable and self.CP.openpilotLongitudinalControl
+    if CS.buttonEnable and not jp_cam_follow:
       events.add(EventName.buttonEnable)
 
     # Handle cancel button presses
     for b in CS.buttonEvents:
       # Disable on rising and falling edge of cancel for both stock and OP long
       # TODO: only check the cancel button with openpilot longitudinal on all brands to match panda safety
-      if b.type == ButtonType.cancel and (allow_button_cancel or not self.CP.pcmCruise):
+      if b.type == ButtonType.cancel and (allow_button_cancel or not self.CP.pcmCruise) and not jp_cam_follow:
         events.add(EventName.buttonCancel)
 
     # Handle permanent and temporary steering faults

@@ -79,7 +79,9 @@ def get_T_FOLLOW(personality=log.LongitudinalPersonality.standard):
     raise NotImplementedError("Longitudinal personality not supported")
 
 # 준파일럿: 순정처럼 차간거리 4단계 (계기판 막대 1~4칸). 단계 → 차간 시간(초)
-JP_GAP_T_FOLLOW = {1: 0.8, 2: 1.2, 3: 1.6, 4: 2.1}
+JP_GAP_T_FOLLOW = {1: 0.6, 2: 1.0, 3: 1.45, 4: 1.9}
+# 준파일럿: 가까운 단계는 멈췄을 때·저속 간격(기본 6m)도 줄임 → 1단계 4m, 2단계 5m (앞차를 그만큼 멀리 있는 것처럼 계산)
+JP_GAP_STOP_SHIFT = {1: 2.0, 2: 1.0}
 
 
 def get_stopped_equivalence_factor(v_lead):
@@ -323,7 +325,7 @@ class LongitudinalMpc:
     lead_0_obstacle = lead_xv_0[:,0] + get_stopped_equivalence_factor(lead_xv_0[:,1])
     lead_1_obstacle = lead_xv_1[:,0] + get_stopped_equivalence_factor(lead_xv_1[:,1])
 
-    x_obstacles = np.column_stack([lead_0_obstacle, lead_1_obstacle])
+    x_obstacles = np.column_stack([lead_0_obstacle, lead_1_obstacle]) + JP_GAP_STOP_SHIFT.get(jp_gap, 0.0)
     self.source = MPC_SOURCES[np.argmin(x_obstacles[0])]
 
     self.yref[:,:] = 0.0

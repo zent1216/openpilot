@@ -99,53 +99,57 @@ def _cp_long():
   return CarInterface.get_params("KIA_PV5", {b: {} for b in range(8)}, [], True, False, False)
 
 
-def test_long_lfa_is_lateral_only_then_set_starts_long():
-  ce = CarEvents(_cp_long())
-  ev = names(ce.update(_cs(lkas=True), _cs(), CC(False)))
-  assert EventName.buttonEnable in ev and ce.lat_only
-  ev = names(ce.update(_cs(), _cs(), CC(True)))
-  assert EventName.gasPressedOverride in ev  # 조향만: 가속·감속 안 함
-  cs = _cs()
-  cs.buttonEvents = [structs.CarState.ButtonEvent(type=BT.decelCruise, pressed=False)]  # SET 뗌
-  ev = names(ce.update(cs, _cs(), CC(True)))
-  assert not ce.lat_only and EventName.gasPressedOverride not in ev
-  # 롱컨 중 브레이크: 롱컨만 끄고 조향 유지
-  cs = _cs()
-  cs.brakePressed = True
-  ev = names(ce.update(cs, _cs(), CC(True)))
-  assert ce.lat_only and EventName.gasPressedOverride in ev
-
-
-def test_long_start_and_brake_sounds():
-  ce = CarEvents(_cp_long())
-  ce.update(_cs(lkas=True), _cs(), CC(False))
-  cs = _cs()
-  cs.buttonEvents = [structs.CarState.ButtonEvent(type=BT.accelCruise, pressed=False)]
-  assert EventName.junpilotLongEngage in names(ce.update(cs, _cs(), CC(True)))
-  cs = _cs()
-  cs.brakePressed = True
-  assert EventName.junpilotLongDisengage in names(ce.update(cs, _cs(), CC(True)))
-
-
-def _main(pressed=False):
-  cs = _cs()
-  cs.buttonEvents = [structs.CarState.ButtonEvent(type=BT.mainCruise, pressed=pressed)]
+def _lcs(cam=False, btn=None, pressed=False, brake=False, lkas=False):
+  cs = _cs(lkas=lkas)
+  cs.junpilotCamCruise = cam
+  cs.brakePressed = brake
+  if btn is not None:
+    cs.buttonEvents = [structs.CarState.ButtonEvent(type=btn, pressed=pressed)]
   return cs
 
 
-def test_long_main_button_engages_and_cancels():
+def _main(pressed=False):
+  return _lcs(btn=BT.mainCruise, pressed=pressed)
+
+
+def test_long_lfa_is_lateral_only_then_set_starts_long():
   ce = CarEvents(_cp_long())
-  # 누르는 동안은 아무 일 없고, 떼면 바로 켜짐 (롱컨)
-  assert EventName.buttonEnable not in names(ce.update(_main(True), _cs(), CC(False)))
-  assert EventName.buttonEnable in names(ce.update(_main(), _cs(), CC(False)))
-  assert not ce.lat_only
-  # 롱컨 중에 다시 누르면 꺼짐
-  assert EventName.buttonCancel in names(ce.update(_main(), _cs(), CC(True)))
-  # 조향만(LFA) 중에 누르면 롱컨 시작
+  ev = names(ce.update(_lcs(lkas=True), _cs(), CC(False)))
+  assert EventName.buttonEnable in ev and ce.lat_only
+  ev = names(ce.update(_lcs(), _cs(), CC(True)))
+  assert EventName.gasPressedOverride in ev  # 조향만: 가속·감속 안 함
+  # SET 뗌 → 순정 크루즈가 켜지면 롱컨 시작 (소리)
+  ev = names(ce.update(_lcs(cam=False, btn=BT.decelCruise), _cs(), CC(True)))
+  assert ce.lat_only  # 아직 순정이 안 켜짐
+  ev = names(ce.update(_lcs(cam=True), _cs(), CC(True)))
+  assert not ce.lat_only and EventName.junpilotLongEngage in ev and EventName.gasPressedOverride not in ev
+  # 롱컨 중 브레이크: 롱컨만 끄고 조향 유지 (소리)
+  ev = names(ce.update(_lcs(cam=True, brake=True), _cs(), CC(True)))
+  assert ce.lat_only and EventName.junpilotLongDisengage in ev and EventName.gasPressedOverride in ev
+
+
+def test_long_follows_stock_cruise():
   ce = CarEvents(_cp_long())
-  ce.update(_cs(lkas=True), _cs(), CC(False))
-  assert EventName.junpilotLongEngage in names(ce.update(_main(), _cs(), CC(True)))
+  # 크루즈 버튼: 누르는 동안 순정이 켜져도 아직 안 켬, 떼면 켬
+  assert EventName.buttonEnable not in names(ce.update(_lcs(cam=True, btn=BT.mainCruise, pressed=True), _cs(), CC(False)))
+  assert EventName.buttonEnable in names(ce.update(_lcs(cam=True, btn=BT.mainCruise), _cs(), CC(False)))
   assert not ce.lat_only
+  # 순정 크루즈가 꺼지면(크루즈 버튼으로 끔) 롱컨만 끄고 조향 유지 → 계기판과 같음
+  for _ in range(30):
+    ce.update(_lcs(cam=False), _cs(), CC(True))
+  assert ce.lat_only
+  # 순정 크루즈가 꺼진 채로 버튼만 누르면(순정이 안 켜짐) 오파도 롱컨 안 켬
+  ce.update(_lcs(cam=False, btn=BT.accelCruise), _cs(), CC(True))
+  assert ce.lat_only
+  # 다시 크루즈 버튼 → 순정 켜짐 → 롱컨
+  assert EventName.junpilotLongEngage in names(ce.update(_lcs(cam=True, btn=BT.mainCruise), _cs(), CC(True)))
+  # 순정이 꺼져 있으면 버튼만으로는 처음부터 켜지지 않음
+  ce = CarEvents(_cp_long())
+  assert EventName.buttonEnable not in names(ce.update(_lcs(cam=False, btn=BT.mainCruise), _cs(), CC(False)))
+  # 취소 버튼은 순정이 처리 (오파가 직접 다 끄지 않음)
+  ce = CarEvents(_cp_long())
+  ce.update(_lcs(cam=True, btn=BT.mainCruise), _cs(), CC(False))
+  assert EventName.buttonCancel not in names(ce.update(_lcs(cam=True, btn=BT.cancel), _cs(), CC(True)))
 
 
 def test_stock_cruise_main_button_unchanged():
