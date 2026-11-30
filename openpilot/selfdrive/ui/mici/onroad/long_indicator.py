@@ -18,7 +18,7 @@ class LongIndicator(Widget):
                           (self._texture('distance_2', 40, 9), self._texture('distance_2_green', 68, 37)),
                           (self._texture('distance_3', 48, 11), self._texture('distance_3_green', 76, 39)),
                           # 준파일럿: 순정처럼 4단계 (4번째 막대는 3번째 그림을 넓혀서)
-                          (self._texture('distance_3', 56, 13), self._texture('distance_3_green', 80, 41))]
+                          (self._texture('distance_3', 56, 12), self._texture('distance_3_green', 80, 40))]
     self._alpha_filter = FirstOrderFilter(0.0, 0.05, 1 / gui_app.target_fps)
     # crossfade between states, a white and a green filter per icon
     self._lead_car_filters = (FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps), FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps))
@@ -83,7 +83,7 @@ class LongIndicator(Widget):
     highlight = now - self._personality_changed_time < HIGHLIGHT_TIME
 
     count = personality + 1
-    for i, ((white, green), y, (active_f, green_f)) in enumerate(zip(self._txt_distance[:n_bars], (122, 136, 152, 168)[:n_bars],
+    for i, ((white, green), y, (active_f, green_f)) in enumerate(zip(self._txt_distance[:n_bars], ((122, 136, 152) if n_bars == 3 else (120, 133, 147, 162)),
                                                                      self._distance_filters[:n_bars], strict=True)):
       active = active_f.update(float(i < count))
       green_alpha = green_f.update(float(highlight and i == count - 1))
