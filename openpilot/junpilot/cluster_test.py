@@ -10,9 +10,8 @@ import time
 from opendbc.car.hyundai.hyundaicanfd import CLUSTER_TEST_STEPS
 
 PATH = "/tmp/junpilot_cluster_test.json"
-STEP_TIME = 3.0
+STEP_TIME = 4.0
 MOVING = 2 / 3.6
-LABELS = {"LANE_LEFT": "왼쪽 차선 칸", "LANE_RIGHT": "오른쪽 차선 칸", "LANE_HIGHLIGHT": "차선 강조"}
 _cache = {"t": 0.0, "start": None}
 
 
@@ -65,5 +64,4 @@ def status() -> dict:
   n = step_at(start, time.monotonic())
   if n == 0:
     return {"running": False, "done": True, "total": len(CLUSTER_TEST_STEPS)}
-  sig, val = CLUSTER_TEST_STEPS[n - 1]
-  return {"running": True, "step": n, "total": len(CLUSTER_TEST_STEPS), "label": f"{LABELS[sig]} {val}"}
+  return {"running": True, "step": n, "total": len(CLUSTER_TEST_STEPS), "label": CLUSTER_TEST_STEPS[n - 1][0]}
