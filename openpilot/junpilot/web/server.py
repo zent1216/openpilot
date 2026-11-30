@@ -570,6 +570,11 @@ def make_handler(app: App):
             raise PermissionError("주행 중에는 재부팅할 수 없어요.")
           app.dev.reboot()
           return self._send(200, {"ok": True})
+        if path == "/api/calibration/reset":
+          if app.settings_locked():
+            raise PermissionError("주행 중에는 초기화할 수 없어요. P나 N단에 두고 멈춘 상태에서 해 주세요.")
+          app.dev.reset_calibration()
+          return self._send(200, {"ok": True})
         if path == "/api/unpair":
           tokens = app.tokens()
           tokens.pop(self._token(), None)

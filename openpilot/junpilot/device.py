@@ -94,3 +94,10 @@ class Device:
 
   def reboot(self):
     self.params.put_bool("DoReboot", True)
+
+  def reset_calibration(self):
+    """설정 화면의 '캘리브레이션 초기화'와 같음. 켜져 있으면 주행 프로그램을 다시 띄워 바로 새로 맞추기 시작."""
+    for k in ("CalibrationParams", "LiveTorqueParameters", "LiveParametersV2", "LiveDelay"):
+      self.params.remove(k)
+    if self.is_onroad():
+      self.params.put_bool("OnroadCycleRequested", True)

@@ -116,6 +116,19 @@ class CarEvents:
     if CS.cruiseState.enabled:
       self.lat_only = True
       self.lat_only_frames = 0
+    if self.CP.openpilotLongitudinalControl:
+      # 롱컨: 크루즈(메인) 버튼을 떼면 순정처럼 바로 켬. 롱컨 중에 누르면 끔
+      for b in CS.buttonEvents:
+        if b.type == ButtonType.mainCruise and not b.pressed:
+          if not enabled:
+            self.lat_only = False
+            events.add(EventName.buttonEnable)
+          elif self.lat_only:
+            self.lat_only = False
+            events.add(EventName.junpilotLongEngage)
+          else:
+            events.add(EventName.buttonCancel)
+          return
     if self.CP.openpilotLongitudinalControl and enabled:
       # 롱컨: LFA 버튼은 조향만. 조향만 중에 SET/RES를 누르면 롱컨 시작, 롱컨 중 브레이크는 롱컨만 끄고 조향은 유지
       if self.lat_only and any(b.type in (ButtonType.accelCruise, ButtonType.decelCruise, ButtonType.setCruise,

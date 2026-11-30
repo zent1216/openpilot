@@ -125,3 +125,30 @@ def test_long_start_and_brake_sounds():
   cs = _cs()
   cs.brakePressed = True
   assert EventName.junpilotLongDisengage in names(ce.update(cs, _cs(), CC(True)))
+
+
+def _main(pressed=False):
+  cs = _cs()
+  cs.buttonEvents = [structs.CarState.ButtonEvent(type=BT.mainCruise, pressed=pressed)]
+  return cs
+
+
+def test_long_main_button_engages_and_cancels():
+  ce = CarEvents(_cp_long())
+  # 누르는 동안은 아무 일 없고, 떼면 바로 켜짐 (롱컨)
+  assert EventName.buttonEnable not in names(ce.update(_main(True), _cs(), CC(False)))
+  assert EventName.buttonEnable in names(ce.update(_main(), _cs(), CC(False)))
+  assert not ce.lat_only
+  # 롱컨 중에 다시 누르면 꺼짐
+  assert EventName.buttonCancel in names(ce.update(_main(), _cs(), CC(True)))
+  # 조향만(LFA) 중에 누르면 롱컨 시작
+  ce = CarEvents(_cp_long())
+  ce.update(_cs(lkas=True), _cs(), CC(False))
+  assert EventName.junpilotLongEngage in names(ce.update(_main(), _cs(), CC(True)))
+  assert not ce.lat_only
+
+
+def test_stock_cruise_main_button_unchanged():
+  ce = CarEvents(_cp())
+  ev = names(ce.update(_main(), _cs(), CC(False)))
+  assert EventName.buttonEnable not in ev

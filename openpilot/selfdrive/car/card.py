@@ -181,13 +181,16 @@ class Car:
       self.can_log_mono_time = messaging.log_from_bytes(can_strs[0]).logMonoTime
 
     self.v_cruise_helper.update_v_cruise(CS, self.sm['carControl'].enabled, self.is_metric)
+    # 준파일럿: 처음 켤 때 설정속도 = 지금 속도와 도로 제한속도 중 큰 값 (도로 제한속도를 모르면 기본 시작속도)
+    road_kph = round(getattr(self.CS_prev, "junpilotRoadLimit", 0.0) * 3.6)
+    init_kph = min(road_kph, 80) if road_kph > 0 else self.initial_cruise_speed  # 80: PV5 롱컨 시험 최고 속도
     if self.sm['carControl'].enabled and not self.CC_prev.enabled:
       # Use CarState w/ buttons from the step selfdrived enables on
-      self.v_cruise_helper.initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)
+      self.v_cruise_helper.initialize_v_cruise(self.CS_prev, init_kph)
     elif (self.CP.openpilotLongitudinalControl and self.sm['carControl'].enabled and self.CC_prev.enabled and
           self.sm['carControl'].longActive and not self.CC_prev.longActive and not self.CS_prev.gasPressed):
       # 준파일럿: 조향만(LFA) → SET/RES로 롱컨 시작할 때 크루즈 속도를 지금 속도부터 (가속 페달 뗀 경우는 제외)
-      self.v_cruise_helper.initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)
+      self.v_cruise_helper.initialize_v_cruise(self.CS_prev, init_kph)
 
     # TODO: mirror the carState.cruiseState struct?
     CS.vCruise = float(self.v_cruise_helper.v_cruise_kph)

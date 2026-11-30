@@ -115,6 +115,8 @@
       <div style="height:8px"></div>
       <button class="b ghost" id="upd-reboot" onclick="reboot()">재부팅 (받은 업데이트 적용)</button>
       <div style="height:8px"></div>
+      <button class="b ghost" onclick="resetCalib()">캘리브레이션 초기화</button>
+      <div style="height:8px"></div>
       <button class="b ghost" onclick="location.href=`http://${location.hostname}:8083/`">복구 페이지 열기</button>
       <div style="height:8px"></div>
       <button class="b ghost" id="app-dl" onclick="location.href='/app/junpilot.apk'">휴대폰 앱 내려받기</button>
@@ -555,6 +557,10 @@ async function saveSettings() {
 }
 async function saveDrive() {
   try { await post('/api/drive', {url: $('#drv-url').value, secret: $('#drv-secret').value}); note('구글 드라이브 연결을 저장했어요.', 'ok'); } catch {}
+}
+async function resetCalib() {
+  if (!confirm('캘리브레이션을 초기화할까요?\n다음 주행에서 곧게 몇 분 달리면 다시 맞춰져요.')) return;
+  try { await post('/api/calibration/reset'); note('캘리브레이션을 초기화했어요. 곧게 몇 분 달리면 다시 맞춰져요.', 'ok'); } catch {}
 }
 async function reboot() { if (confirm('장치를 재부팅할까요?')) { try { await post('/api/reboot'); note('재부팅하고 있어요…', 'progress'); } catch {} } }
 async function unpair() { if (confirm('이 기기 연결을 해제할까요?')) { try { await post('/api/unpair'); showPair(); } catch {} } }

@@ -30,6 +30,7 @@ class FakeDevice:
   def set_pairing_alert(self, show, text=""): self.alert = text if show else None
   def check_update(self): return True
   def reboot(self): self.rebooted = True
+  def reset_calibration(self): self.calib_reset = True
 
 
 @pytest.fixture
@@ -247,3 +248,17 @@ def test_dev_mode_toggle(env):
   assert s.get(base + "/api/status").json()["dev_mode"] is True
   s.post(base + "/api/dev_mode", json={"on": False})
   assert s.get(base + "/api/status").json()["dev_mode"] is False
+
+
+def test_reboot_and_calibration_reset(env):
+  app, dev, base = env
+  s = paired(app, base)
+  assert s.post(base + "/api/calibration/reset", json={}).status_code == 200
+  assert getattr(dev, "calib_reset", False)
+  assert s.post(base + "/api/reboot", json={}).status_code == 200 and dev.rebooted
+  # 주행 중(P·N 아님)에는 막힘
+  dev.onroad = True
+  dev.calib_reset = False
+  r = s.post(base + "/api/calibration/reset", json={})
+  assert r.status_code == 403 and not dev.calib_reset
+  assert s.post(base + "/api/reboot", json={}).status_code == 403
