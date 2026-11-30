@@ -108,14 +108,14 @@ class Collector:
 
   def run(self):
     import openpilot.cereal.messaging as messaging
+    # 100Hz carState에 맞춰 매번 깨지 않고 0.1초마다 최신 메시지만 읽음 (콤마 부하 줄이기)
     sm = messaging.SubMaster(['carState', 'selfdriveState', 'radarState', 'carControl', 'modelV2', 'deviceState'])
-    last_t = 0.0
     while True:
-      sm.update(100)
+      time.sleep(0.1)  # 10Hz로 처리
+      sm.update(0)
       now = time.monotonic()
-      if not sm.seen['deviceState'] or now - last_t < 0.1:  # 10Hz로 처리
+      if not sm.seen['deviceState']:
         continue
-      last_t = now
       # P/N 정차 판단은 다른 처리와 분리 (아래에서 오류가 나도 설정 잠금 판단은 계속 돌아야 함)
       try:
         if sm.seen['carState'] and sm.alive['carState']:
