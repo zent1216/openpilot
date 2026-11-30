@@ -241,6 +241,17 @@ class RadarD:
       self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x, low_speed_override=True)
       self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)
 
+      # 준파일럿 (PV5): 옆에서 끼어드는 차를 두 번째 앞차로 넣어 롱컨(MPC)이 미리 간격을 벌리게 함
+      cs = sm['carState']
+      cut_v, cut_d = float(getattr(cs, "junpilotCutInSpeed", 0.0)), float(getattr(cs, "junpilotCutInDist", 0.0))
+      lead_one = self.radar_state.leadOne
+      if cut_v > 0.0 and cut_d > 0.0 and (not lead_one.present or cut_d < lead_one.dRel):
+        self.radar_state.leadTwo = {
+          "dRel": cut_d, "yRel": float(getattr(cs, "junpilotCutInLat", 0.0)), "vRel": cut_v - self.v_ego,
+          "vLead": cut_v, "vLeadK": cut_v, "aLeadK": 0.0, "aLeadTau": _LEAD_ACCEL_TAU,
+          "present": True, "modelProb": 1.0, "radar": True, "radarTrackId": -2,
+        }
+
   def publish(self, pm: messaging.PubMaster):
     assert self.radar_state is not None
 

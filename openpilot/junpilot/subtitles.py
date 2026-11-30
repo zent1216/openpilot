@@ -32,7 +32,7 @@ def rows_from(events) -> list[dict]:
   # 유닉스초 - 모노초. 부팅 직후 initData 시각은 틀릴 때가 많아(시계 맞추기 전) GPS > clocks > initData 순으로 씀
   offs: dict[str, float] = {}
   t0 = None        # 영상 첫 프레임 (모노초)
-  cur: dict = {"v": 0.0, "set": 0.0, "cruise": False, "lat": False, "en": False, "cut": 0.0}
+  cur: dict = {"v": 0.0, "set": 0.0, "cruise": False, "lat": False, "en": False, "cut": 0.0, "long": False, "vcruise": 0.0}
   rows, next_t = [], None
   for e in events:
     w = e.which()
@@ -47,10 +47,11 @@ def rows_from(events) -> list[dict]:
       t0 = mono
     elif w == "carState":
       c = e.carState
+      # 롱컨이면 크루즈 설정속도는 vCruise, 켜짐은 carControl.longActive (cruiseState는 순정 크루즈용)
       cur.update(v=c.vEgo * 3.6, set=c.cruiseState.speedCluster * 3.6, cruise=c.cruiseState.enabled,
-                 cut=getattr(c, "junpilotCutInSpeed", 0.0) * 3.6)
+                 vcruise=c.vCruise if 0 < c.vCruise < 250 else 0.0, cut=getattr(c, "junpilotCutInSpeed", 0.0) * 3.6)
     elif w == "carControl":
-      cur.update(lat=e.carControl.latActive, en=e.carControl.enabled)
+      cur.update(lat=e.carControl.latActive, en=e.carControl.enabled, long=e.carControl.longActive)
     if w != "carState":
       continue
     if t0 is None:
@@ -69,7 +70,10 @@ def rows_from(events) -> list[dict]:
 def line(r: dict) -> str:
   clock = datetime.datetime.fromtimestamp(r["wall"], KST).strftime("%H:%M:%S") if r["wall"] else "--:--:--"
   parts = [clock, f"{max(r['v'], 0.0):.0f}km/h"]
-  parts.append(f"크루즈 {r['set']:.0f}" if r["cruise"] and r["set"] > 0 else "크루즈 꺼짐")
+  if r.get("long") and r.get("vcruise", 0) > 0:
+    parts.append(f"롱컨 {r['vcruise']:.0f}")
+  else:
+    parts.append(f"크루즈 {r['set']:.0f}" if r["cruise"] and r["set"] > 0 else "크루즈 꺼짐")
   parts.append("조향 중" if r["lat"] else ("오파 켜짐" if r["en"] else "오파 꺼짐"))
   if r["cut"] > 0:
     parts.append(f"끼어들기 {r['cut']:.0f}km/h")

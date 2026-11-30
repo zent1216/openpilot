@@ -13,3 +13,8 @@ def test_line_and_srt():
 def test_missing_qlog(tmp_path):
   (tmp_path / "qcamera.ts").write_bytes(b"")
   assert subtitles.for_video(str(tmp_path / "qcamera.ts"), str(tmp_path / "out")) is None
+
+
+def test_long_mode_line_shows_op_cruise():
+  r = {"wall": None, "v": 60.0, "set": 0.0, "cruise": False, "lat": True, "en": True, "cut": 0.0, "long": True, "vcruise": 80.0}
+  assert "롱컨 80" in subtitles.line(r) and "크루즈 꺼짐" not in subtitles.line(r)

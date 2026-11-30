@@ -247,8 +247,8 @@ class SpeedPlanner:
     d_cut = float(getattr(CS, "junpilotCutInDist", 0.0) or 0.0)
     if v_cut > CS.vEgo - CUTIN_SAME_SPEED and d_cut > CUTIN_NEAR:
       v_cut = 0.0  # 우리와 비슷하거나 빠른 차가 멀찍이 들어오면 줄일 필요 없음 (들어오면 순정이 따라감)
-    if self.clock() < self.assist_off_until:
-      v_cut = 0.0
+    if self.clock() < self.assist_off_until or self.op_long:
+      v_cut = 0.0  # 롱컨: 끼어드는 차를 오파가 앞차처럼 직접 따라감 (radard)
     if not s.get("cutin_slowdown", True) or v_cut <= 0 or CS.vEgo < ASSIST_MIN_SPEED or not CS.cruiseState.enabled:
       self.cut_lim = math.inf
       return math.inf
