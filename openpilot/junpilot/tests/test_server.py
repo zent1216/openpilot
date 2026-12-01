@@ -28,7 +28,7 @@ class FakeDevice:
   def log_root(self): return self.root
   def ip_addresses(self): return ["192.168.43.1"]
   def set_pairing_alert(self, show, text=""): self.alert = text if show else None
-  def check_update(self): return True
+  def check_update(self, download=False): return True
   def reboot(self): self.rebooted = True
   def reset_calibration(self): self.calib_reset = True
 
@@ -262,3 +262,14 @@ def test_reboot_and_calibration_reset(env):
   r = s.post(base + "/api/calibration/reset", json={})
   assert r.status_code == 403 and not dev.calib_reset
   assert s.post(base + "/api/reboot", json={}).status_code == 403
+  assert s.post(base + "/api/update/download", json={}).status_code == 403
+  # 시동 켜져 있어도(유틸리티 모드) P단에 멈춰 있으면 재부팅·업데이트 가능
+
+  class Parked:
+    def is_parked(self):
+      return True
+  app.collector = Parked()
+  dev.rebooted = False
+  assert s.post(base + "/api/reboot", json={}).status_code == 200 and dev.rebooted
+  assert s.post(base + "/api/update/download", json={}).status_code == 200
+  app.collector = None

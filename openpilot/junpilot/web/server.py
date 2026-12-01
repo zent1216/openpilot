@@ -148,7 +148,7 @@ class App:
             "junpilot": {k: dict(spec, value=jun[k], help=help_for(k)) for k, spec in store.JUNPILOT_SETTINGS.items()}}
 
   def settings_locked(self) -> bool:
-    """설정 변경은 정차(시동 꺼짐)이거나, 켜져 있어도 P·N단에 멈춰 있을 때만 허용."""
+    """설정·업데이트·재부팅은 시동 꺼짐이거나, 켜져 있어도(유틸리티 모드 포함) P·N단에 멈춰 있을 때만 허용."""
     if not self.dev.is_onroad():
       return False
     return not (self.collector is not None and self.collector.is_parked())
@@ -500,7 +500,7 @@ def make_handler(app: App):
           res = {"ok": True, "token": token} if body.get("client") == "app" else {"ok": True}
           return self._send(200, res, headers={"Set-Cookie": cookie})
         if path == "/api/show_code":
-          if not app.dev.is_onroad():
+          if not app.settings_locked():
             app.new_code()
             app.update_alert()
           return self._send(200, {"ok": True, "pairing": app.pairing_active()})
@@ -562,12 +562,12 @@ def make_handler(app: App):
         if path == "/api/update/check":
           return self._send(200, {"ok": app.dev.check_update()})
         if path == "/api/update/download":
-          if app.dev.is_onroad():
-            return self._send(403, {"error": "주행 중에는 업데이트를 받을 수 없어요. 시동을 끈 뒤 다시 시도해 주세요."})
+          if app.settings_locked():
+            return self._send(403, {"error": "주행 중에는 업데이트를 받을 수 없어요. P단에 두고 멈춘 상태에서 다시 시도해 주세요."})
           return self._send(200, {"ok": app.dev.check_update(download=True)})
         if path == "/api/reboot":
-          if app.dev.is_onroad():
-            raise PermissionError("주행 중에는 재부팅할 수 없어요.")
+          if app.settings_locked():
+            raise PermissionError("주행 중에는 재부팅할 수 없어요. P단에 두고 멈춘 상태에서 해 주세요.")
           app.dev.reboot()
           return self._send(200, {"ok": True})
         if path == "/api/calibration/reset":
