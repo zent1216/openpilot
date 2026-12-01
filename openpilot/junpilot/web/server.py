@@ -148,14 +148,14 @@ class App:
             "junpilot": {k: dict(spec, value=jun[k], help=help_for(k)) for k, spec in store.JUNPILOT_SETTINGS.items()}}
 
   def settings_locked(self) -> bool:
-    """설정·업데이트·재부팅은 시동 꺼짐이거나, 켜져 있어도(유틸리티 모드 포함) P·N단에 멈춰 있을 때만 허용."""
+    """설정·업데이트·재부팅은 시동 꺼짐이거나, 켜져 있어도(유틸리티 모드 포함) P단에 멈춰 있을 때만 허용."""
     if not self.dev.is_onroad():
       return False
     return not (self.collector is not None and self.collector.is_parked())
 
   def set_settings(self, body: dict):
     if self.settings_locked():
-      raise PermissionError("주행 중에는 설정을 바꿀 수 없어요. P나 N단에 두고 멈춘 상태에서 바꿔 주세요.")
+      raise PermissionError("주행 중에는 설정을 바꿀 수 없어요. P단에 두고 멈춘 상태에서 바꿔 주세요.")
     for k, v in (body.get("official") or {}).items():
       spec = OFFICIAL_SETTINGS.get(k)
       if spec is None:
@@ -572,7 +572,7 @@ def make_handler(app: App):
           return self._send(200, {"ok": True})
         if path == "/api/calibration/reset":
           if app.settings_locked():
-            raise PermissionError("주행 중에는 초기화할 수 없어요. P나 N단에 두고 멈춘 상태에서 해 주세요.")
+            raise PermissionError("주행 중에는 초기화할 수 없어요. P단에 두고 멈춘 상태에서 해 주세요.")
           app.dev.reset_calibration()
           return self._send(200, {"ok": True})
         if path == "/api/unpair":

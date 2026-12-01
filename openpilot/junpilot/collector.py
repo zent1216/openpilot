@@ -95,7 +95,7 @@ class Collector:
     self.bc = broadcaster
     self.tracker = DriveTracker(save_dir=drives_dir())
     self.last_state: dict = {}
-    self.parked = False      # P/N단에 멈춰 있음 (설정 변경 허용용)
+    self.parked = False      # P단에 멈춰 있음 (설정 변경 허용용)
     self.parked_t = 0.0
     self._last_state_t = 0.0
     self._last_ckpt_t = 0.0
@@ -116,12 +116,12 @@ class Collector:
       now = time.monotonic()
       if not sm.seen['deviceState']:
         continue
-      # P/N 정차 판단은 다른 처리와 분리 (아래에서 오류가 나도 설정 잠금 판단은 계속 돌아야 함)
+      # P단 정차 판단은 다른 처리와 분리 (아래에서 오류가 나도 설정 잠금 판단은 계속 돌아야 함)
       try:
         if sm.seen['carState'] and sm.alive['carState']:
           cs = sm['carState']
           gear = str(cs.gearShifter).split('.')[-1].lower()
-          self.parked = gear in ("park", "neutral") and cs.vEgo < 0.3
+          self.parked = gear == "park" and cs.vEgo < 0.3  # N단은 굴러갈 수 있어 제외
           self.parked_t = now
       except Exception:
         log.exception("준파일럿: 기어 상태 읽기 실패")
