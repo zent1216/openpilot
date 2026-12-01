@@ -159,26 +159,26 @@ def test_stock_cruise_main_button_unchanged():
 
 
 def test_ok_button_resumes_from_pause_like_stock():
-  # 실차 로그(12/1): 브레이크로 순정 일시정지(ACCMode 4) → OK(가운데) 버튼 → 순정이 다시 켜짐. 오파도 같이 켜져야 함
+  # 실차 로그(12/1): 브레이크로 순정 일시정지(ACCMode 4) → 일시정지/재개(가운데) 버튼 → 순정이 다시 켜짐. 오파도 같이 켜져야 함
   ce = CarEvents(_cp_long())
   ce.update(_lcs(cam=True, btn=BT.mainCruise), _cs(), CC(False))
   ev = names(ce.update(_lcs(cam=True, brake=True), _cs(), CC(True)))
   assert ce.lat_only and EventName.junpilotLongDisengage in ev
   ce.update(_lcs(cam=False), _cs(), CC(True))
-  # OK 누름(순정 일시정지 중) → 뗌 → 순정이 켜지면 롱컨 다시 켬
+  # 일시정지/재개 누름(순정 일시정지 중) → 뗌 → 순정이 켜지면 롱컨 다시 켬
   ce.update(_lcs(cam=False, btn=BT.cancel, pressed=True), _cs(), CC(True))
   ce.update(_lcs(cam=False, btn=BT.cancel), _cs(), CC(True))
   assert ce.lat_only
   ev = names(ce.update(_lcs(cam=True), _cs(), CC(True)))
   assert not ce.lat_only and EventName.junpilotLongEngage in ev
-  # 켜진 상태에서 OK = 일시정지: 떼는 순간 순정이 아직 켜져 있어도 다시 켜지 않고, 순정이 멈추면 롱컨 끔
+  # 켜진 상태에서 누르면 일시정지: 떼는 순간 순정이 아직 켜져 있어도 다시 켜지 않고, 순정이 멈추면 롱컨 끔
   ce.update(_lcs(cam=True, btn=BT.cancel, pressed=True), _cs(), CC(True))
   ev = names(ce.update(_lcs(cam=True, btn=BT.cancel), _cs(), CC(True)))
   assert EventName.junpilotLongEngage not in ev
   for _ in range(30):
     ce.update(_lcs(cam=False), _cs(), CC(True))
   assert ce.lat_only
-  # 조향만(LFA) 상태에서 순정이 켜져 있을 때 OK를 눌러도 롱컨이 잠깐 켜지지 않음
+  # 조향만(LFA) 상태에서 순정이 켜져 있을 때 일시정지/재개를 눌러도 롱컨이 잠깐 켜지지 않음
   ce.update(_lcs(cam=True, btn=BT.cancel, pressed=True), _cs(), CC(True))
   ev = names(ce.update(_lcs(cam=True, btn=BT.cancel), _cs(), CC(True)))
   assert ce.lat_only and EventName.junpilotLongEngage not in ev
