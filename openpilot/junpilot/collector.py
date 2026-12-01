@@ -90,6 +90,25 @@ def state_json(s: Snapshot) -> dict:
           "traffic": 0, "bsm_l": s.bsm_l, "bsm_r": s.bsm_r, "blinker_l": s.blinker_l, "blinker_r": s.blinker_r}
 
 
+PARKED_FILE = "/dev/shm/junpilot_parked"  # 매니저가 보고 P단 정차 중에도 업데이트 프로그램을 돌림
+
+
+def _touch_parked():
+  try:
+    with open(PARKED_FILE, "w"):
+      pass
+  except OSError:
+    pass
+
+
+def parked_recently(max_age: float = 2.0) -> bool:
+  """콤마가 켜진 채 P단에 멈춰 있음 (최근 2초 안에 확인됨)."""
+  try:
+    return time.time() - os.path.getmtime(PARKED_FILE) < max_age
+  except OSError:
+    return False
+
+
 class Collector:
   def __init__(self, broadcaster: Broadcaster):
     self.bc = broadcaster
@@ -97,6 +116,7 @@ class Collector:
     self.last_state: dict = {}
     self.parked = False      # P단에 멈춰 있음 (설정 변경 허용용)
     self.parked_t = 0.0
+    self.gear = ""
     self._last_state_t = 0.0
     self._last_ckpt_t = 0.0
     self.traffic = TrafficLight()
@@ -121,8 +141,11 @@ class Collector:
         if sm.seen['carState'] and sm.alive['carState']:
           cs = sm['carState']
           gear = str(cs.gearShifter).split('.')[-1].lower()
+          self.gear = gear
           self.parked = gear == "park" and cs.vEgo < 0.3  # N단은 굴러갈 수 있어 제외
           self.parked_t = now
+          if self.parked:
+            _touch_parked()
       except Exception:
         log.exception("준파일럿: 기어 상태 읽기 실패")
       try:
@@ -170,6 +193,9 @@ class Collector:
     if ev_type and snap.t - self._traffic_said_t.get(ev_type, -1e9) > 30.0:
       self._traffic_said_t[ev_type] = snap.t
       self.bc.publish("event", {"type": ev_type, "t": round(snap.t, 2), "kph": round(snap.v * 3.6)})
+
+  def gear_info(self) -> dict:
+    return {"gear": self.gear, "parked": self.parked, "age": round(time.monotonic() - self.parked_t, 1) if self.parked_t else None}
 
   def is_parked(self) -> bool:
     return self.parked and time.monotonic() - self.parked_t < 2.0

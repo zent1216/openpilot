@@ -321,7 +321,8 @@ async function loadStatus() {
   const s = await api('/api/status');
   devMode = !!s.dev_mode; applyDev();
   const d = s.device;
-  $('#st-dev').innerHTML = row('상태', s.parked ? '<span class="pill ok">P단 정차 · 설정 가능</span>' : s.onroad ? '<span class="pill acc">주행 중</span>' : '<span class="pill">정차</span>')
+  $('#st-dev').innerHTML = row('상태', (s.parked ? '<span class="pill ok">P단 정차 · 설정 가능</span>' : s.onroad ? '<span class="pill acc">주행 중</span>' : '<span class="pill">정차</span>')
+      + (s.onroad && s.gear ? ` <small>기어 ${s.gear.gear || '모름'}${s.gear.age == null ? ' · 신호 없음' : s.gear.age > 2 ? ' · ' + s.gear.age + '초 전' : ''}</small>` : ''))
     + row('버전', `<span onclick="devTap()" style="cursor:default">${esc(d.Version)}</span>`) + row('브랜치', esc(d.GitBranch)) + row('커밋', esc((d.GitCommit||'').slice(0,8)))
     + (devMode ? row('구글 드라이브', s.drive.configured ? '<span class="pill ok">연결됨</span>' : '<span class="pill bad">미설정</span>') : '')
     + row('폰 내비', !s.nmirror ? '-' : s.nmirror.connected

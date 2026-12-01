@@ -1,5 +1,6 @@
 import os
 import operator
+import time
 import platform
 
 from opendbc.car.structs import car
@@ -62,6 +63,15 @@ def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
+def offroad_or_parked(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # 준파일럿: 시동 켜진 채 P단에 멈춰 있으면(유틸리티 모드 등) 업데이트도 받을 수 있게
+  if not started:
+    return True
+  try:
+    return time.time() - os.path.getmtime("/dev/shm/junpilot_parked") < 2.0  # 주행 기록기가 P단 정차 중 계속 갱신
+  except OSError:
+    return False
+
 def livestream(started: bool, params: Params, CP: car.CarParams) -> bool:
   return params.get_bool("IsLiveStreaming")
 
@@ -116,7 +126,7 @@ procs = [
   PythonProcess("radard", "openpilot.selfdrive.controls.radard", only_onroad),
   PythonProcess("hardwared", "openpilot.system.hardware.hardwared", always_run),
   PythonProcess("tombstoned", "openpilot.system.tombstoned", always_run, enabled=not PC),
-  PythonProcess("updated", "openpilot.system.updated.updated", only_offroad, enabled=not PC),
+  PythonProcess("updated", "openpilot.system.updated.updated", offroad_or_parked, enabled=not PC),
   PythonProcess("uploader", "openpilot.system.loggerd.uploader", always_run, enabled=not OFFLINE),
   PythonProcess("junpilotd", "openpilot.junpilot.web.server", always_run, enabled=not PC),
 

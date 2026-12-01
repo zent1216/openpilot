@@ -407,6 +407,7 @@ def make_handler(app: App):
       try:
         if path == "/api/status":
           return self._send(200, {"device": app.dev.info(), "onroad": app.dev.is_onroad(), "parked": app.dev.is_onroad() and not app.settings_locked(),
+                                  "gear": app.collector.gear_info() if app.collector else None,
                                   "drive": {"configured": bool(drive.get_config()["url"]) or gdrive.connected(),
                                             "google": gdrive.connected()},
                                   "nmirror": app.nmirror.status() if app.nmirror else None,
