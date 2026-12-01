@@ -253,7 +253,13 @@ class SelfdriveD:
       vision_dm = self.sm['driverMonitoringState'].activePolicy == MonitoringPolicy.vision
       # 준파일럿 PV5: 핸들 터치 감시는 순정이 함 → 오파 1·2단계 경고(주시하세요·핸들을 잡으세요)는 띄우지 않아 양쪽에서 겹쳐 울리지 않게.
       # 13초 넘게 전방을 안 보면 나오는 마지막 단계(즉시 해제)와 그 뒤 잠금은 그대로 둠 (졸음은 핸들 터치로 못 잡음)
-      jp_quiet_dm = self.CP.carFingerprint == "KIA_PV5"
+      if self.sm.frame % 100 == 0:  # 1초마다 설정 읽기 (앱의 '오파 운전자 주의 경고' 토글)
+        try:
+          from openpilot.junpilot import store
+          self.jp_dm_alerts = bool(store.get_settings().get("op_dm_alerts", False))
+        except Exception:
+          self.jp_dm_alerts = True
+      jp_quiet_dm = self.CP.carFingerprint == "KIA_PV5" and not getattr(self, "jp_dm_alerts", True)
       if jp_quiet_dm and self.sm['driverMonitoringState'].alertLevel in (AlertLevel.one, AlertLevel.two):
         pass
       elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.one:
