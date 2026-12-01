@@ -365,8 +365,10 @@ class Updater:
           version = f.read().split('"')[1]
 
         commit_unix_ts = run(["git", "show", "-s", "--format=%ct", "HEAD"], basedir).rstrip()
-        dt = datetime.datetime.fromtimestamp(int(commit_unix_ts))
-        commit_date = dt.strftime("%b %d")
+        # 준파일럿: 같은 날 여러 번 올려도 구분되게 한국 시간으로 월/일 시:분까지 표시
+        kst = datetime.timezone(datetime.timedelta(hours=9))
+        dt = datetime.datetime.fromtimestamp(int(commit_unix_ts), tz=kst)
+        commit_date = dt.strftime("%m/%d %H:%M")
       except Exception:
         cloudlog.exception("updater.get_description")
       return f"{version} / {branch} / {commit} / {commit_date}"
