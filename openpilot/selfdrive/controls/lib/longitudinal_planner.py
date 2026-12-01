@@ -130,10 +130,12 @@ class LongitudinalPlanner:
     # 준파일럿 (PV5 롱컨) '가속 반응': 주행 모델(e2e)이 가속 쪽인데 앞차·크루즈 계획이 더 가속해도 된다고 하면,
     # 그만큼 모델 값을 올려줌 (보통 60%, 빠름 100%). 모델이 감속하려는 경우(신호·정지·커브)는 그대로
     jp_boost = JP_ACCEL_BOOST.get(int(getattr(personality, "raw", personality)), 0.0) if int(getattr(sm['selfdriveState'], "junpilotGap", 0)) else 0.0
-    if jp_boost > 0.0 and output_a_target_e2e >= 0.0:
+    # 모델 값이 0 근처에서 +/-로 오갈 때 보정이 통째로 켜졌다 꺼지면 가속이 0.6씩 툭툭 바뀌어 울컥거림 → -0.3~0 사이에서 서서히 줄임
+    if jp_boost > 0.0:
       allowed = min(output_a_target_mpc, self.a_cruise)
+      fade = float(np.interp(output_a_target_e2e, [-0.3, 0.0], [0.0, 1.0]))
       if allowed > output_a_target_e2e:
-        output_a_target_e2e += jp_boost * (allowed - output_a_target_e2e)
+        output_a_target_e2e += jp_boost * fade * (allowed - output_a_target_e2e)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
