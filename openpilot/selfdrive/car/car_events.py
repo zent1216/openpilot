@@ -27,6 +27,7 @@ class CarEvents:
     self.lat_only_frames = 0
     self.jp_cam_off_frames = 0
     self.jp_btn_wait = 0
+    self.jp_ok_resume = False  # 준파일럿: OK 버튼을 순정 일시정지 중에 눌렀음
     self.low_speed_alert = False
     self.no_steer_warning = False
     self.silent_steer_warning = True
@@ -124,6 +125,15 @@ class CarEvents:
       cam = bool(getattr(CS, "junpilotCamCruise", False))
       cruise_btn_up = any(b.type in (ButtonType.mainCruise, ButtonType.accelCruise, ButtonType.decelCruise,
                                      ButtonType.setCruise, ButtonType.resumeCruise) and not b.pressed for b in CS.buttonEvents)
+      # OK 버튼(가운데, 취소 자리): 순정이 일시정지일 때 누르면 순정이 다시 켜짐 → 오파도 같이 켬.
+      # 순정이 켜져 있을 때 누르면 일시정지라서 켜지 않음 (판다도 누를 때 순정 상태로 똑같이 판단)
+      for b in CS.buttonEvents:
+        if b.type == ButtonType.cancel and b.pressed:
+          self.jp_ok_resume = not cam and bool(getattr(CS.cruiseState, "available", False))
+      ok_up = any(b.type == ButtonType.cancel and not b.pressed for b in CS.buttonEvents) and self.jp_ok_resume
+      if any(b.type == ButtonType.cancel and not b.pressed for b in CS.buttonEvents):
+        self.jp_ok_resume = False
+      cruise_btn_up = cruise_btn_up or ok_up
       # 버튼을 뗀 뒤 1초 안에 순정 크루즈가 켜져 있으면 켬 (판다도 버튼을 뗄 때 허용하므로 그 뒤에 켜야 함)
       self.jp_btn_wait = int(1.0 / DT_CTRL) if cruise_btn_up else max(self.jp_btn_wait - 1, 0)
       if cam and self.jp_btn_wait > 0:
