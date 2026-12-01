@@ -406,7 +406,7 @@ def make_handler(app: App):
         return self._send(401, {"error": "기기 연결이 필요해요."})
       try:
         if path == "/api/status":
-          return self._send(200, {"device": app.dev.info(), "onroad": app.dev.is_onroad(),
+          return self._send(200, {"device": app.dev.info(), "onroad": app.dev.is_onroad(), "parked": app.dev.is_onroad() and not app.settings_locked(),
                                   "drive": {"configured": bool(drive.get_config()["url"]) or gdrive.connected(),
                                             "google": gdrive.connected()},
                                   "nmirror": app.nmirror.status() if app.nmirror else None,

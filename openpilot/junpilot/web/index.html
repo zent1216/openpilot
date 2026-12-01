@@ -160,7 +160,7 @@
 
   <!-- 설정 -->
   <section id="tab-settings" class="hidden">
-    <div id="set-onroad" class="msg info hidden">주행 중에는 설정을 바꿀 수 없어요. P나 N단에 두고 멈춘 상태에서 바꿔 주세요.</div>
+    <div id="set-onroad" class="msg info hidden">주행 중에는 설정을 바꿀 수 없어요. P단에 두고 멈춘 상태에서 바꿔 주세요.</div>
     <div class="card"><h2>기본 설정</h2><div id="set-official"></div></div>
     <div class="card"><h2>준파일럿 크루즈</h2>
       <p><small>순정 스마트크루즈의 설정속도만 자동으로 바꿔요. 가속과 제동은 순정 크루즈가 하고, 긴급제동도 그대로 동작해요. 핸들의 크루즈 버튼을 누르면 그 속도를 기억하고 2초 동안 자동 조절을 쉬어요.</small></p>
@@ -321,7 +321,7 @@ async function loadStatus() {
   const s = await api('/api/status');
   devMode = !!s.dev_mode; applyDev();
   const d = s.device;
-  $('#st-dev').innerHTML = row('상태', s.onroad ? '<span class="pill acc">주행 중</span>' : '<span class="pill">정차</span>')
+  $('#st-dev').innerHTML = row('상태', s.parked ? '<span class="pill ok">P단 정차 · 설정 가능</span>' : s.onroad ? '<span class="pill acc">주행 중</span>' : '<span class="pill">정차</span>')
     + row('버전', `<span onclick="devTap()" style="cursor:default">${esc(d.Version)}</span>`) + row('브랜치', esc(d.GitBranch)) + row('커밋', esc((d.GitCommit||'').slice(0,8)))
     + (devMode ? row('구글 드라이브', s.drive.configured ? '<span class="pill ok">연결됨</span>' : '<span class="pill bad">미설정</span>') : '')
     + row('폰 내비', !s.nmirror ? '-' : s.nmirror.connected
