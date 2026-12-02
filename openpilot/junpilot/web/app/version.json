@@ -1,1 +1,1 @@
-{"versionCode":52,"versionName":"1.0.52","apk":"junpilot.apk","note":"분기 안내 그림 피그마 시안대로 재작성, 내 위치 화살표가 경로선에 안 덮이게"}
+{"versionCode": 54, "versionName": "1.0.54", "apk": "junpilot.apk", "note": "분기 안내를 유형별 사진 그림으로 교체(진입·진출·갈림길·고가·지하차도·터널), 왼쪽 분기는 좌우 반전"}
