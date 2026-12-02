@@ -121,6 +121,9 @@ class SpeedPlanner:
     # 운전자 설정속도 기억
     if cruise and not self.cruise_prev:
       self.driver_set = set_speed
+    if self.op_long and cruise and set_speed > 0:
+      # 롱컨: 크루즈 속도는 늘 운전자 값 (우리 목표는 계획기 상한으로만 쓰고 크루즈 속도를 바꾸지 않음)
+      self.driver_set = set_speed
     if not cruise:
       self.driver_set = 0.0
     pressed = {str(be.type).split(".")[-1] for be in CS.buttonEvents if getattr(be, "pressed", True)}

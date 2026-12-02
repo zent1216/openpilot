@@ -48,7 +48,8 @@ class Controls:
     # 준파일럿: 순정 크루즈(PCM) 차량에서 설정속도 자동 조절
     from openpilot.junpilot.gap import AutoGap
     from openpilot.junpilot.speed import SpeedPlanner
-    self.jp_speed = SpeedPlanner() if (self.CP.pcmCruise and not self.CP.openpilotLongitudinalControl) else None
+    # 롱컨에서도 만든다: 커브·단속 감속 목표를 롱컨 크루즈 상한으로 씀 (예전엔 롱컨이면 안 만들어서 단속 감속이 빠졌음)
+    self.jp_speed = SpeedPlanner()
     self.jp_gap = AutoGap()
     self._jp_steer = (1.0, 0.0, 0)
 
