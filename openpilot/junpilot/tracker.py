@@ -51,6 +51,7 @@ class Snapshot:
   driver_button: bool = False
   gap: int = 0
   lat_acc: float = 0.0
+  v_cluster: float = 0.0       # 계기판 표시 속도 (m/s). 0이면 아직 못 받은 것 -> 실제 속도 사용
 
 
 @dataclass

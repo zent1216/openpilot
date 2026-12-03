@@ -78,12 +78,13 @@ def snapshot_from(sm, dbg: dict, t: float | None = None) -> Snapshot:
     blinker_l=cs.leftBlinker, blinker_r=cs.rightBlinker, bsm_l=cs.leftBlindspot, bsm_r=cs.rightBlindspot,
     gas=cs.gasPressed, brake=cs.brakePressed, driver_button=len(cs.buttonEvents) > 0,
     gap=cs.junpilotCruiseGap, lat_acc=(yaw[0] * v) if len(yaw) else 0.0,
+    v_cluster=cs.vEgoCluster,
   )
 
 
 def state_json(s: Snapshot) -> dict:
   k = 3.6
-  return {"onroad": s.onroad, "kph": round(s.v * k), "engaged": s.engaged, "cruise": s.cruise_on,
+  return {"onroad": s.onroad, "kph": round((s.v_cluster if s.v_cluster > 0 else s.v) * k), "engaged": s.engaged, "cruise": s.cruise_on,
           "set": round(s.set_speed * k), "target": round(s.target * k), "driver_set": round(s.driver_set * k),
           "curve": round(s.curve_limit * k), "navi_kind": s.navi_kind, "navi_limit": round(s.navi_limit * k),
           "lead": s.lead, "lead_d": round(s.lead_d, 1), "lead_kph": round(s.lead_v * k), "gap": s.gap,
