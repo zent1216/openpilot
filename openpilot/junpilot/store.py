@@ -37,6 +37,8 @@ JUNPILOT_SETTINGS = {
   # 조향 튜닝: 커브에서 안쪽으로 붙으면 조향 양을 낮추거나 시점을 늦춤
   "curve_steer": {"type": "int", "default": 100, "min": 85, "max": 110,
                   "label": "커브 조향 양 (%) · 안쪽으로 붙으면 낮추기", "ready": True},
+  "speed_cal": {"type": "int", "default": 103, "min": 95, "max": 110,
+                "label": "표시 속도 보정 (%) · 계기판보다 낮으면 올리기", "ready": True},
   "long_gap": {"type": "int", "default": 4, "min": 1, "max": 4, "label": "롱컨 차간거리 (1~4단계)", "ready": True},
   "long_accel": {"type": "choice", "default": 1, "choices": ["천천히", "보통", "빠름"],
                  "label": "롱컨 가속 반응 (앞차가 출발·멀어질 때)", "ready": True},

@@ -82,9 +82,25 @@ def snapshot_from(sm, dbg: dict, t: float | None = None) -> Snapshot:
   )
 
 
+_cal = [1.03, 0.0]
+
+
+def _speed_cal() -> float:
+  now = time.monotonic()
+  if now - _cal[1] > 2.0:  # 설정 파일은 2초에 한 번만 읽음
+    _cal[1] = now
+    try:
+      _cal[0] = min(max(int(store.get_settings().get("speed_cal", 103)), 95), 110) / 100.0
+    except Exception:
+      pass
+  return _cal[0]
+
+
 def state_json(s: Snapshot) -> dict:
   k = 3.6
-  return {"onroad": s.onroad, "kph": round((s.v_cluster if s.v_cluster > 0 else s.v) * k), "engaged": s.engaged, "cruise": s.cruise_on,
+  # 계기판 속도: PV5(CAN-FD)는 계기판 속도 신호가 없어 vEgoCluster 가 실제 속도와 같음 → 보정 비율을 곱함 (표시 전용)
+  cal = _speed_cal()
+  return {"onroad": s.onroad, "kph": round(s.v * k * cal), "engaged": s.engaged, "cruise": s.cruise_on,
           "set": round(s.set_speed * k), "target": round(s.target * k), "driver_set": round(s.driver_set * k),
           "curve": round(s.curve_limit * k), "navi_kind": s.navi_kind, "navi_limit": round(s.navi_limit * k),
           "lead": s.lead, "lead_d": round(s.lead_d, 1), "lead_kph": round(s.lead_v * k), "gap": s.gap,
