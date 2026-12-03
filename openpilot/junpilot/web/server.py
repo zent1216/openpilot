@@ -400,6 +400,13 @@ def make_handler(app: App):
         with open(apk, "rb") as f:
           return self._send(200, body=f.read(), ctype="application/vnd.android.package-archive",
                             headers={"Content-Disposition": 'attachment; filename="junpilot.apk"'})
+      if path in ("/app/display-v1.bin", "/app/display-v2.bin"):
+        # 보조 화면(ESP32) 무선 업데이트용 펌웨어. 폰 앱이 받아서 블루투스로 넘김
+        fw = os.path.join(APP_DIR, path.rsplit("/", 1)[1])
+        if not os.path.isfile(fw):
+          return self._send(404, {"error": "보조 화면 펌웨어 파일이 없어요."})
+        with open(fw, "rb") as f:
+          return self._send(200, body=f.read(), ctype="application/octet-stream")
       if path == "/api/ping":
         return self._send(200, {"paired": app.authed(self._token()), "pairing": app.pairing_active()})
       if not app.authed(self._token()):
