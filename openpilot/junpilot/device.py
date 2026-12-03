@@ -34,6 +34,45 @@ class Device:
     # 이 버전에는 IsOnroad가 없고 IsOffroad만 있음 (매니저가 시작 시 True, 주행 시작 시 False)
     return not self.params.get_bool("IsOffroad")
 
+  # ---- 새 버전에 들어 있는 것 (받기 전에도 볼 수 있게 GitHub 에서 가져옴) ----
+  _nc_cache: tuple = (0.0, None, [])
+
+  def new_commits(self, cur, branch) -> list:
+    import json as _json
+    import time as _time
+    import urllib.request
+    cur = cur.decode() if isinstance(cur, bytes) else cur
+    branch = branch.decode() if isinstance(branch, bytes) else branch
+    if not cur or not branch:
+      return []
+    t, key, val = Device._nc_cache
+    if key == (cur, branch) and _time.monotonic() - t < 120:
+      return val
+    out = []
+    try:
+      remote = self.params.get("GitRemote") or b""
+      remote = remote.decode() if isinstance(remote, bytes) else remote
+      # https://github.com/<주인>/<저장소>(.git) 만 지원
+      parts = remote.rstrip("/").removesuffix(".git").split("github.com/")[-1].split("/")
+      if len(parts) >= 2:
+        url = f"https://api.github.com/repos/{parts[0]}/{parts[1]}/compare/{cur}...{branch}"
+        req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "junpilot"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+          j = _json.load(r)
+        for c in reversed(j.get("commits", [])[-15:]):  # 최신 먼저, 15개까지
+          msg = (c.get("commit", {}).get("message") or "").split("\n")[0][:120]
+          date = c.get("commit", {}).get("committer", {}).get("date") or ""
+          try:  # GitHub 은 UTC → 한국 시각
+            from datetime import datetime, timedelta
+            date = (datetime.fromisoformat(date.replace("Z", "+00:00")) + timedelta(hours=9)).strftime("%m/%d %H:%M")
+          except Exception:
+            date = date[:16]
+          out.append({"sha": c.get("sha", "")[:7], "msg": msg, "date": date})
+    except Exception:
+      out = Device._nc_cache[2] if key == (cur, branch) else []
+    Device._nc_cache = (_time.monotonic(), (cur, branch), out)
+    return out
+
   # ---- 정보 ----
   def info(self) -> dict:
     out = {k: self.params.get(k) for k in ("Version", "GitBranch", "GitCommit", "DongleId", "UpdaterState",
@@ -51,6 +90,12 @@ class Device:
       out["UpdaterNewDescription"] = None
     out["UpdaterFetchAvailable"] = self.params.get_bool("UpdaterFetchAvailable")
     out["UpdateFailedCount"] = self.params.get("UpdateFailedCount") or 0
+    # 확인이 실제로 끝났는지 판단용: 성공하면 시각이 바뀌고, 실패하면 오류가 남음
+    lt = self.params.get("LastUpdateTime")
+    out["LastUpdateTime"] = str(lt) if lt else None
+    ex = self.params.get("LastUpdateException")
+    out["LastUpdateException"] = (ex.decode(errors="ignore") if isinstance(ex, bytes) else str(ex))[:300] if ex else None
+    out["NewCommits"] = self.new_commits(out.get("GitCommit"), out.get("GitBranch"))
     out["car"] = None
     cp_bytes = self.params.get("CarParamsPersistent")
     if cp_bytes:
