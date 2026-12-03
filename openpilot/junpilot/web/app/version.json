@@ -1,1 +1,1 @@
-{"versionCode": 62, "versionName": "1.0.62", "apk": "junpilot.apk", "note": "보조 화면(ESP32)과 내비 개선(내 차 아이콘 오버레이, 부드러운 자동 줌, 갈림길 미리 확대, 음성 안내 빠짐 수정, 전방 도로 정보 기록) 합침"}
+{"versionCode": 63, "versionName": "1.0.63", "apk": "junpilot.apk", "note": "보조 화면 밝기 조절(낮·밤 자동, 펌웨어 3 필요)"}
