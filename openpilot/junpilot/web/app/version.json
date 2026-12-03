@@ -1,1 +1,1 @@
-{"versionCode": 54, "versionName": "1.0.54", "apk": "junpilot.apk", "note": "분기 안내를 유형별 사진 그림으로 교체(진입·진출·갈림길·고가·지하차도·터널), 왼쪽 분기는 좌우 반전"}
+{"versionCode": 62, "versionName": "1.0.62", "apk": "junpilot.apk", "note": "보조 화면(ESP32)과 내비 개선(내 차 아이콘 오버레이, 부드러운 자동 줌, 갈림길 미리 확대, 음성 안내 빠짐 수정, 전방 도로 정보 기록) 합침"}
