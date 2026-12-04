@@ -32,6 +32,7 @@ class Snapshot:
   v: float = 0.0
   engaged: bool = False
   cruise_on: bool = False
+  cam_cruise: bool = False  # PV5: 순정(카메라) 크루즈 켜짐 — 화면 표시 전용 (이벤트 판단엔 안 씀)
   set_speed: float = 0.0
   target: float = 0.0
   driver_set: float = 0.0

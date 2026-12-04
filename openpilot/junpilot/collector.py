@@ -69,7 +69,7 @@ def snapshot_from(sm, dbg: dict, t: float | None = None) -> Snapshot:
   yaw = sm['modelV2'].orientationRate.z
   return Snapshot(
     t=time.monotonic() if t is None else t, onroad=sm['deviceState'].started, v=v, engaged=ss.enabled,
-    cruise_on=cs.cruiseState.enabled, set_speed=cs.cruiseState.speed,
+    cruise_on=cs.cruiseState.enabled, cam_cruise=bool(getattr(cs, 'junpilotCamCruise', False)), set_speed=cs.cruiseState.speed,
     target=sm['carControl'].cruiseControl.junpilotTargetSpeed,
     driver_set=dbg.get("driver_set", 0.0), curve_limit=dbg.get("curve", 0.0),
     navi_kind=cs.junpilotNaviKind if cs.junpilotNaviLimit > 0 else int(dbg.get("navi_kind", 0)),
@@ -100,7 +100,7 @@ def state_json(s: Snapshot) -> dict:
   k = 3.6
   # 계기판 속도: PV5(CAN-FD)는 계기판 속도 신호가 없어 vEgoCluster 가 실제 속도와 같음 → 보정 비율을 곱함 (표시 전용)
   cal = _speed_cal()
-  return {"onroad": s.onroad, "kph": round(s.v * k * cal), "engaged": s.engaged, "cruise": s.cruise_on,
+  return {"onroad": s.onroad, "kph": round(s.v * k * cal), "engaged": s.engaged, "cruise": bool(s.cruise_on or s.cam_cruise),
           "set": round(s.set_speed * k), "target": round(s.target * k), "driver_set": round(s.driver_set * k),
           "curve": round(s.curve_limit * k), "navi_kind": s.navi_kind, "navi_limit": round(s.navi_limit * k),
           "lead": s.lead, "lead_d": round(s.lead_d, 1), "lead_kph": round(s.lead_v * k), "gap": s.gap,
