@@ -1,1 +1,1 @@
-{"versionCode": 72, "versionName": "1.0.72", "apk": "junpilot.apk", "fw": 15, "note": "보조 화면 와이파이 목록에서 고르기, 화면에 BT·WiFi 연결 표시(펌웨어 15)"}
+{"versionCode": 73, "versionName": "1.0.73", "apk": "junpilot.apk", "fw": 17, "note": "보조 화면 와이파이 목록 검색 안정화, 콤마4 주소를 숫자로 전달, 못 붙을 때 주소·실패 횟수 표시(펌웨어 17)"}
