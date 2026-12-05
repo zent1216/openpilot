@@ -1,1 +1,1 @@
-{"versionCode": 73, "versionName": "1.0.73", "apk": "junpilot.apk", "fw": 17, "note": "보조 화면 와이파이 목록 검색 안정화, 콤마4 주소를 숫자로 전달, 못 붙을 때 주소·실패 횟수 표시(펌웨어 17)"}
+{"versionCode": 74, "versionName": "1.0.74", "apk": "junpilot.apk", "fw": 18, "note": "보조 화면이 콤마4에서 직접 받기(와이파이) 인증 수정, 오류 원인 표시(펌웨어 18)"}
