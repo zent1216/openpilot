@@ -1,0 +1,26 @@
+{
+  "artifacts": [
+    {
+      "url": "https://sdmntprkoreacentral.oaiusercontent.com/files/00000000-6fac-8206-a51f-8bf179f99dc7/raw?se=2026-12-05T02%3A27%3A31Z&sp=r&sv=2026-06-06&sr=b&scid=a4619dad-941c-4397-8153-4bea98b5b4cc&skoid=1e4bb9ed-6bb5-424a-a3aa-79f21566e722&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-12-05T00%3A31%3A57Z&ske=2026-12-06T00%3A31%3A57Z&sks=b&skv=2026-06-06&sig=LlYNWBMnQgDINCzUzWV5OE2IL8x2FBl0Xp8lNASfwak%3D",
+      "sha256": "783606b6da08c10572fbebd53473ab09f6919ea1ca44d8e8a5026c6a15b2a587",
+      "files": {
+        "junpilot-75.apk": "junpilot.apk"
+      }
+    },
+    {
+      "url": "https://sdmntprkoreacentral.oaiusercontent.com/files/00000000-08cc-8206-8201-027b2d28965b/raw?se=2026-12-05T02%3A31%3A48Z&sp=r&sv=2026-06-06&sr=b&scid=a4619dad-941c-4397-8153-4bea98b5b4cc&skoid=1e4bb9ed-6bb5-424a-a3aa-79f21566e722&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-12-05T00%3A02%3A44Z&ske=2026-12-06T00%3A02%3A44Z&sks=b&skv=2026-06-06&sig=AN2JkbFV5CWUBcgQsWfdkcCo%2BbDaLpjNOU/DtG2QjEQ%3D",
+      "sha256": "334f1b184ae70e0d6deef8f39287908ded7170fb75e2c4a26304238d1a2daf40",
+      "files": {
+        "junpilot-display-v1-20-ota.bin": "display-v1.bin",
+        "junpilot-display-v2-20-ota.bin": "display-v2.bin"
+      }
+    }
+  ],
+  "version": {
+    "versionCode": 75,
+    "versionName": "1.0.75",
+    "apk": "junpilot.apk",
+    "fw": 20,
+    "note": "보조 화면 Wi-Fi 연결 안정화, 앱 설정·업데이트 화면 및 보조 화면 레이아웃 개선"
+  }
+}
