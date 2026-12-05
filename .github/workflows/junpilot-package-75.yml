@@ -2,7 +2,7 @@ name: Package JunPilot 1.0.75
 on:
   push:
     branches: [codex/package-junpilot-75]
-    paths: [junpilot-package-75.json]
+    paths: [junpilot-package-75.json, .github/workflows/junpilot-package-75.yml]
 permissions:
   contents: write
 jobs:
@@ -18,7 +18,8 @@ jobs:
           manifest="$PWD/junpilot-package-75.json"
           export MANIFEST="$manifest"
           work="$(mktemp -d)"
-          git worktree add --detach "$work" c8646028e0e7d28e3c1a94d82f55c79d892a9229
+          git fetch --depth=1 origin c8646028e0e7d28e3c1a94d82f55c79d892a9229
+          git worktree add --detach "$work" FETCH_HEAD
           export DEST="$work/openpilot/junpilot/web/app"
           python3 - <<'PY'
           import hashlib
