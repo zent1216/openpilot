@@ -122,13 +122,6 @@
       <button class="b ghost" id="app-dl" onclick="location.href='/app/junpilot.apk'">휴대폰 앱 내려받기</button>
       <p><small>오픈파일럿이 켜지지 않을 때는 주소 끝을 :8083 으로 바꿔 복구 페이지로 들어오세요.</small></p>
     </div>
-    <div class="card dev-only">
-      <h2>계기판 테스트</h2>
-      <p><small>정차 중에 시작하면 계기판 표시 값을 4초마다 바꿔요(2차, 약 2분 30초). 계기판 화면이 조금이라도 바뀌는 번호와 모습을 알려주세요. 차가 움직이면 바로 멈춰요.</small></p>
-      <div id="ct-now" style="font-size:22px;font-weight:700;text-align:center;margin:8px 0">-</div>
-      <div class="grid2"><button class="b" onclick="clusterTest(true)">시작</button>
-      <button class="b ghost" onclick="clusterTest(false)">멈춤</button></div>
-    </div>
     <div class="card">
       <h2>업데이트 내역</h2>
       <div id="st-log"><small>불러오는 중…</small></div>
@@ -304,17 +297,6 @@ async function devTap() {
 }
 async function setDev(on) {
   try { await post('/api/dev_mode', {on}); devMode = on; applyDev(); note(on ? '개발자 모드를 켰어요.' : '개발자 모드를 껐어요.', 'ok'); loadStatus(); } catch {}
-}
-let ctTimer = null;
-async function clusterTest(on) {
-  try { await post('/api/cluster_test', {on}); } catch { return; }
-  pollClusterTest();
-}
-async function pollClusterTest() {
-  clearTimeout(ctTimer);
-  const d = await api('/api/cluster_test');
-  $('#ct-now').textContent = d.running ? `${d.step} / ${d.total} · ${d.label}` : (d.done ? '끝났어요' : '-');
-  if (d.running && tab === 'status') ctTimer = setTimeout(() => pollClusterTest().catch(() => {}), 500);
 }
 async function loadChangelog() {
   const {items} = await api('/api/changelog');
