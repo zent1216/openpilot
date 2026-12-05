@@ -99,6 +99,18 @@ class Controls:
     self._jp_steer = (scale, off, n - 1)
     return scale
 
+  def jp_driver_monitoring_enabled(self) -> bool:
+    """PV5에서 오픈파일럿 DM 강제감속을 적용할지 1초마다 확인."""
+    self._jp_dm_n = getattr(self, "_jp_dm_n", 0) - 1
+    if self._jp_dm_n <= 0:
+      self._jp_dm_n = 100
+      try:
+        from openpilot.junpilot.store import get_settings
+        self._jp_dm_enabled = bool(get_settings().get("op_dm_alerts", False))
+      except Exception:
+        self._jp_dm_enabled = True
+    return self.CP.carFingerprint != "KIA_PV5" or getattr(self, "_jp_dm_enabled", True)
+
   def update(self):
     self.sm.update(15)
     if self.sm.updated["extrinsicsCalibration"]:
@@ -271,7 +283,7 @@ class Controls:
     cs.upAccelCmd = float(self.LoC.pid.p)
     cs.uiAccelCmd = float(self.LoC.pid.i)
     cs.ufAccelCmd = float(self.LoC.pid.f)
-    cs.forceDecel = bool(self.sm['driverMonitoringState'].noResponseForceDecel or
+    cs.forceDecel = bool((self.jp_driver_monitoring_enabled() and self.sm['driverMonitoringState'].noResponseForceDecel) or
                          (self.sm['selfdriveState'].state == State.softDisabling))
 
     # trigger the car's stock driver monitoring escalation

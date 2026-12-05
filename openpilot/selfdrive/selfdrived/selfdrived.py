@@ -154,6 +154,7 @@ class SelfdriveD:
     self.startup_cruise_checked = False
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
+    self.jp_dm_was_enabled = True
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
@@ -239,39 +240,48 @@ class SelfdriveD:
 
     # Handle DM
     if not self.CP.notCar:
-      # Block engaging until lockout times out or ignition reset
-      if self.sm['driverMonitoringState'].lockout and not self.dm_lockout_set:
-        self.params.put_bool("DriverTooDistracted", True)
-        self.dm_lockout_set = True
-      elif not self.sm['driverMonitoringState'].lockout and self.dm_lockout_set:
-        self.params.remove("DriverTooDistracted")
-        self.dm_lockout_set = False
-      # No entry conditions
-      if self.sm['driverMonitoringState'].lockout or self.sm['driverMonitoringState'].alwaysOnLockout:
-        self.events.add(EventName.tooDistracted)
-      # Alerts
-      vision_dm = self.sm['driverMonitoringState'].activePolicy == MonitoringPolicy.vision
-      # 준파일럿 PV5: 핸들 터치 감시는 순정이 함 → 오파 1·2단계 경고(주시하세요·핸들을 잡으세요)는 띄우지 않아 양쪽에서 겹쳐 울리지 않게.
-      # 13초 넘게 전방을 안 보면 나오는 마지막 단계(즉시 해제)와 그 뒤 잠금은 그대로 둠 (졸음은 핸들 터치로 못 잡음)
-      if self.sm.frame % 100 == 0:  # 1초마다 설정 읽기 (앱의 '오파 운전자 주의 경고' 토글)
+      # 준파일럿 PV5: 순정 정전식 핸들 감지를 쓰는 차량은 설정에서
+      # 오픈파일럿 DM의 경고·해제·잠금을 한번에 켜고 끌 수 있다.
+      if self.sm.frame % 100 == 0:  # 실행 중 변경이 1초 안에 반영되도록 설정을 다시 읽음
         try:
           from openpilot.junpilot import store
-          self.jp_dm_alerts = bool(store.get_settings().get("op_dm_alerts", False))
+          self.jp_dm_enabled = bool(store.get_settings().get("op_dm_alerts", False))
         except Exception:
-          self.jp_dm_alerts = True
-      jp_quiet_dm = self.CP.carFingerprint == "KIA_PV5" and not getattr(self, "jp_dm_alerts", True)
-      if jp_quiet_dm and self.sm['driverMonitoringState'].alertLevel in (AlertLevel.one, AlertLevel.two):
-        pass
-      elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.one:
-        self.events.add(EventName.driverDistracted1 if vision_dm else EventName.driverUnresponsive1)
-      elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.two:
-        self.events.add(EventName.driverDistracted2 if vision_dm else EventName.driverUnresponsive2)
-      elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.three:
-        self.events.add(EventName.driverDistracted3 if vision_dm else EventName.driverUnresponsive3)
-      # Warn consistent DM uncertainty
-      if self.sm['driverMonitoringState'].visionPolicyState.uncertainOffroadAlertPercent >= 100 and not self.dm_uncertain_alerted:
-        set_offroad_alert("Offroad_DriverMonitoringUncertain", True)
-        self.dm_uncertain_alerted = True
+          self.jp_dm_enabled = True  # 설정을 읽지 못한 경우에만 기존 안전 동작 유지
+      jp_dm_enabled = self.CP.carFingerprint != "KIA_PV5" or getattr(self, "jp_dm_enabled", True)
+
+      if jp_dm_enabled:
+        # Block engaging until lockout times out or ignition reset
+        if self.sm['driverMonitoringState'].lockout and not self.dm_lockout_set:
+          self.params.put_bool("DriverTooDistracted", True)
+          self.dm_lockout_set = True
+        elif not self.sm['driverMonitoringState'].lockout and self.dm_lockout_set:
+          self.params.remove("DriverTooDistracted")
+          self.dm_lockout_set = False
+        # No entry conditions
+        if self.sm['driverMonitoringState'].lockout or self.sm['driverMonitoringState'].alwaysOnLockout:
+          self.events.add(EventName.tooDistracted)
+        # Alerts
+        vision_dm = self.sm['driverMonitoringState'].activePolicy == MonitoringPolicy.vision
+        if self.sm['driverMonitoringState'].alertLevel == AlertLevel.one:
+          self.events.add(EventName.driverDistracted1 if vision_dm else EventName.driverUnresponsive1)
+        elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.two:
+          self.events.add(EventName.driverDistracted2 if vision_dm else EventName.driverUnresponsive2)
+        elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.three:
+          self.events.add(EventName.driverDistracted3 if vision_dm else EventName.driverUnresponsive3)
+        # Warn consistent DM uncertainty
+        if self.sm['driverMonitoringState'].visionPolicyState.uncertainOffroadAlertPercent >= 100 and not self.dm_uncertain_alerted:
+          set_offroad_alert("Offroad_DriverMonitoringUncertain", True)
+          self.dm_uncertain_alerted = True
+      else:
+        # 끄는 즉시 이전 DM 잠금과 불확실성 경고도 남지 않게 정리한다.
+        if self.dm_lockout_set or self.jp_dm_was_enabled:
+          self.params.remove("DriverTooDistracted")
+          self.dm_lockout_set = False
+        if self.dm_uncertain_alerted or self.jp_dm_was_enabled:
+          set_offroad_alert("Offroad_DriverMonitoringUncertain", False)
+          self.dm_uncertain_alerted = False
+      self.jp_dm_was_enabled = jp_dm_enabled
 
     # Add car events, ignore if CAN isn't valid
     if CS.canValid:

@@ -49,7 +49,7 @@ JUNPILOT_SETTINGS = {
   "cutin_slowdown": {"type": "bool", "default": True, "label": "옆 차 끼어들기 감속", "ready": True},
   "cruise_learn": {"type": "bool", "default": True, "label": "스마트크루즈 자가 학습", "ready": True},
   "curve_learn": {"type": "bool", "default": True, "label": "커브 자가 학습", "ready": True},
-  "op_dm_alerts": {"type": "bool", "default": False, "label": "PV5 오파 운전자 주의 초기 경고 (1·2단계)", "ready": True},
+  "op_dm_alerts": {"type": "bool", "default": False, "label": "오파 운전자 모니터링 사용", "ready": True},
   "turn_yield_kph": {"type": "int", "default": 30, "min": 0, "max": 40,
                      "label": "방향등 켜고 회전할 때 핸들 넘기기 (km/h 이하)", "ready": True},
   "steer_timing": {"type": "choice", "default": 2, "choices": ["더 일찍", "조금 일찍", "기본", "조금 늦게", "더 늦게"],
