@@ -1,0 +1,52 @@
+name: Publish approved JunPilot app 81
+on:
+  push:
+    branches: [junpilot]
+    paths: [.github/workflows/publish-app-81.yml]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: junpilot
+      - name: Download and verify approved APK
+        env:
+          APPROVED_ARCHIVE_URL: 'https://sdmntprkoreacentral.oaiusercontent.com/files/00000000-bb4c-8206-944b-7f26546392cf/raw?se=2026-12-05T20%3A28%3A03Z&sp=r&sv=2026-06-06&sr=b&scid=6e9d6e1c-68b5-47e7-8596-87ff148215a5&skoid=1e4bb9ed-6bb5-424a-a3aa-79f21566e722&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-12-05T00%3A35%3A19Z&ske=2026-12-06T00%3A35%3A19Z&sks=b&skv=2026-06-06&sig=Hu72vjODI3geeHr4gA0YVILFg%2BAhX%2BAHEUz/OL%2BGdEs%3D'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error "$APPROVED_ARCHIVE_URL" -o /tmp/junpilot-81.zip
+          echo "70ae90718071bf184562821649b5368406baba6ced73d58e85565d51d1b0260c  /tmp/junpilot-81.zip" | sha256sum -c -
+          unzip -p /tmp/junpilot-81.zip junpilot-81.apk > /tmp/junpilot-81.apk
+          echo "d8c9618fd9b10c436691d42954a2f3fed59512b8338ef97f580abd2889a6c9bc  /tmp/junpilot-81.apk" | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('/tmp/junpilot-81.apk') as apk:
+              assert apk.testzip() is None
+              assert 'AndroidManifest.xml' in apk.namelist()
+              assert 'classes.dex' in apk.namelist()
+          PY
+          cp /tmp/junpilot-81.apk openpilot/junpilot/web/app/junpilot.apk
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path('openpilot/junpilot/web/app/version.json')
+          data = json.loads(path.read_text())
+          assert data['fw'] == 28, data
+          data.update(versionCode=81, versionName='1.0.81', apk='junpilot.apk',
+              note='앱 81 · 콤마 자동 검색, IP 변경 시 재연결, 인증 유지 및 6자리 코드 요청 · 보조 화면 펌웨어 28')
+          path.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')
+          PY
+      - name: Publish APK and version together
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add openpilot/junpilot/web/app/junpilot.apk openpilot/junpilot/web/app/version.json
+          git commit -m "Publish approved JunPilot app 1.0.81 for device updates"
+          git push origin HEAD:junpilot
