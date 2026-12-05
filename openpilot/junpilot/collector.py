@@ -7,6 +7,7 @@ import logging
 import time
 
 from openpilot.junpilot import store
+from openpilot.junpilot.driving_scene import scene_json
 from openpilot.junpilot.tracker import DriveTracker, Snapshot
 from openpilot.junpilot.traffic import GREEN, NONE, RED, TrafficLight
 
@@ -190,7 +191,7 @@ class Collector:
       self.tracker.checkpoint()
     if snap.t - self._last_state_t >= STATE_INTERVAL:
       self._last_state_t = snap.t
-      self.last_state = dict(state_json(snap), traffic=self.traffic.state)
+      self.last_state = dict(state_json(snap), traffic=self.traffic.state, scene=scene_json(sm, snap.t))
       self.bc.publish("state", self.last_state)
 
   def _update_traffic(self, sm, snap):
@@ -225,3 +226,4 @@ class Collector:
   def start(self):
     self.thread = threading.Thread(target=self.run, daemon=True, name="junpilot-collector")
     self.thread.start()
+
