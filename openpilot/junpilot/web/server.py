@@ -128,6 +128,23 @@ class App:
   def authed(self, token: str | None) -> bool:
     return bool(token) and any(hmac.compare_digest(token, t) for t in self.tokens())
 
+  def limited(self, token: str | None) -> bool:
+    """보조 화면 전용 토큰인가 (실시간 값 /api/events 만 볼 수 있음)"""
+    info = self.tokens().get(token or "")
+    return bool(info) and info.get("scope") == "display"
+
+  def display_token(self) -> str:
+    """보조 화면(ESP32)에 줄 읽기 전용 토큰. 이미 있으면 그대로 돌려줌"""
+    with self.lock:
+      tokens = self.tokens()
+      for t, info in tokens.items():
+        if info.get("scope") == "display":
+          return t
+      token = secrets.token_hex(32)
+      tokens[token] = {"name": "보조 화면", "paired": time.time(), "scope": "display"}  # noqa: TID251  벽시계 시각(표시용)
+      store.save("tokens.json", tokens)
+      return token
+
   def update_alert(self):
     text = ""
     if self.pairing_active():
@@ -411,7 +428,11 @@ def make_handler(app: App):
         return self._send(200, {"paired": app.authed(self._token()), "pairing": app.pairing_active()})
       if not app.authed(self._token()):
         return self._send(401, {"error": "기기 연결이 필요해요."})
+      if app.limited(self._token()) and path != "/api/events":
+        return self._send(403, {"error": "보조 화면 연결은 실시간 값만 볼 수 있어요."})
       try:
+        if path == "/api/display_token":
+          return self._send(200, {"token": app.display_token()})
         if path == "/api/status":
           return self._send(200, {"device": app.dev.info(), "onroad": app.dev.is_onroad(), "parked": app.dev.is_onroad() and not app.settings_locked(),
                                   "gear": app.collector.gear_info() if app.collector else None,
@@ -514,6 +535,8 @@ def make_handler(app: App):
           return self._send(200, {"ok": True, "pairing": app.pairing_active()})
         if not app.authed(self._token()):
           return self._send(401, {"error": "기기 연결이 필요해요."})
+        if app.limited(self._token()):
+          return self._send(403, {"error": "보조 화면 연결은 실시간 값만 볼 수 있어요."})
         if path == "/api/pair_code":
           return self._send(200, {"code": app.new_trusted_code(), "minutes": PAIR_WINDOW // 60})
         if path == "/api/gdrive/login":

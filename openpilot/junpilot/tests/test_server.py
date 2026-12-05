@@ -273,3 +273,16 @@ def test_reboot_and_calibration_reset(env):
   assert s.post(base + "/api/reboot", json={}).status_code == 200 and dev.rebooted
   assert s.post(base + "/api/update/download", json={}).status_code == 200
   app.collector = None
+
+
+def test_display_token_is_events_only(env):
+  app, dev, base = env
+  s = paired(app, base)
+  tok = s.get(base + "/api/display_token").json()["token"]
+  assert s.get(base + "/api/display_token").json()["token"] == tok  # 같은 토큰을 다시 줌
+  h = {"Authorization": f"Bearer {tok}"}
+  # 보조 화면 토큰: 실시간 값만 가능, 설정·상태·쓰기·토큰 발급은 막힘
+  assert requests.get(base + "/api/status", headers=h).status_code == 403
+  assert requests.get(base + "/api/display_token", headers=h).status_code == 403
+  assert requests.post(base + "/api/reboot", json={}, headers=h).status_code == 403
+  assert requests.get(base + "/api/events", headers={}).status_code == 401
