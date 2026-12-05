@@ -1,5 +1,10 @@
 import os
 import math
+import json
+import time
+import threading
+import urllib.request
+import urllib.error
 
 from openpilot.cereal import messaging, log
 from openpilot.common.basedir import BASEDIR
@@ -25,6 +30,42 @@ DESCRIPTIONS = {
   'reset_calibration': tr_noop("openpilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."),
   'review_guide': tr_noop("Review the rules, features, and limitations of openpilot"),
 }
+
+
+class JunpilotPairingDialog(ConfirmDialog):
+  def __init__(self):
+    super().__init__("Requesting JunPilot app code...", tr("OK"), cancel_text="")
+    self._result = None
+    self._code_expires = None
+    threading.Thread(target=self._request_code, daemon=True, name="junpilot-pairing-code").start()
+
+  def _request_code(self):
+    try:
+      port = int(os.getenv("JUNPILOT_PORT", "8082"))
+      request = urllib.request.Request(f"http://127.0.0.1:{port}/api/show_code", data=b"{}",
+                                       headers={"Content-Type": "application/json"}, method="POST")
+      with urllib.request.urlopen(request, timeout=3) as response:
+        result = json.load(response)
+      code = result.get("code", "")
+      if len(code) != 6 or not code.isdigit():
+        raise ValueError("Pairing code is unavailable")
+      self._result = (f"JunPilot app pairing\n\n{code}\n\nEnter this code on your phone.\nUse the same hotspot.",
+                      time.monotonic() + result.get("expires_in", 0))
+    except urllib.error.HTTPError as error:
+      self._result = ("Park the vehicle in P, then request the code again." if error.code == 403
+                      else "JunPilot server did not respond. Please try again.", None)
+    except Exception:
+      self._result = ("JunPilot server is unavailable.\nUpdate JunPilot and restart the device.", None)
+
+  def _render(self, rect):
+    if self._result is not None:
+      text, self._code_expires = self._result
+      self._result = None
+      self.set_text(text)
+    if self._code_expires is not None and time.monotonic() >= self._code_expires:
+      self.set_text("JunPilot code expired.\nClose this window and request a new code.")
+      self._code_expires = None
+    super()._render(rect)
 
 
 class DeviceLayout(Widget):
@@ -57,6 +98,9 @@ class DeviceLayout(Widget):
       text_item(lambda: tr("Dongle ID"), self._params.get("DongleId") or (lambda: tr("N/A"))),
       text_item(lambda: tr("Serial"), self._params.get("HardwareSerial") or (lambda: tr("N/A"))),
       self._pair_device_btn,
+      button_item(lambda: tr("JunPilot app"), lambda: tr("CODE"),
+                  lambda: tr("Show the 6-digit code for the JunPilot phone app. Use the same hotspot."),
+                  callback=lambda: gui_app.push_widget(JunpilotPairingDialog())),
       button_item(lambda: tr("Cabin Camera"), lambda: tr("PREVIEW"), lambda: tr(DESCRIPTIONS['cabin_camera']),
                   callback=lambda: gui_app.push_widget(CabinCameraDialog()), enabled=ui_state.is_offroad),
       self._reset_calib_btn,
@@ -191,3 +235,4 @@ class DeviceLayout(Widget):
     if not self._training_guide:
       self._training_guide = TrainingGuide()
     gui_app.push_widget(self._training_guide)
+

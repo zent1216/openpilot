@@ -15,9 +15,9 @@ import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, parse_qs
 
-from openpilot.junpilot import store, drive, gdrive, tracker
+from openpilot.junpilot import store, drive, gdrive, tracker, discovery
 from openpilot.junpilot.collector import Broadcaster, drives_dir
 from openpilot.junpilot.device import OFFICIAL_SETTINGS
 from openpilot.junpilot.setting_help import help_for
@@ -67,6 +67,7 @@ ROUTE_FILES = {"qlog": ("qlog.zst", "qlog"), "rlog": ("rlog.zst", "rlog"), "qcam
 class App:
   def __init__(self, device, clock=time.monotonic):
     self.dev = device
+    self.device_id = discovery.device_id()
     self.clock = clock
     self.lock = threading.Lock()
     self.code = ""
@@ -103,7 +104,7 @@ class App:
       return self.code
 
   def pairing_active(self) -> bool:
-    return self.clock() < self.code_until and (self.code_trusted or not self.dev.is_onroad())
+    return self.clock() < self.code_until and (self.code_trusted or not self.settings_locked())
 
   def pair(self, code: str, name: str) -> str:
     with self.lock:
@@ -424,6 +425,14 @@ def make_handler(app: App):
           return self._send(404, {"error": "보조 화면 펌웨어 파일이 없어요."})
         with open(fw, "rb") as f:
           return self._send(200, body=f.read(), ctype="application/octet-stream")
+      if path == "/api/discovery":
+        query = parse_qs(urlparse(self.path).query)
+        try:
+          result = discovery.reply(app, query.get("nonce", [""])[0], query.get("key_id", [""])[0],
+                                   self.connection.getsockname()[0], self.server.server_address[1])
+        except (ValueError, TypeError):
+          return self._send(400, {"error": "잘못된 검색 요청이에요."})
+        return self._send(200, result)
       if path == "/api/ping":
         return self._send(200, {"paired": app.authed(self._token()), "pairing": app.pairing_active()})
       if not app.authed(self._token()):
@@ -531,10 +540,19 @@ def make_handler(app: App):
           res = {"ok": True, "token": token} if body.get("client") == "app" else {"ok": True}
           return self._send(200, res, headers={"Set-Cookie": cookie})
         if path == "/api/show_code":
-          if not app.settings_locked():
+          if app.settings_locked():
+            return self._send(403, {"error": "P단에 멈춘 뒤 연결 코드를 요청해 주세요."})
+          if app.clock() < app.locked_until:
+            return self._send(403, {"error": "연결 시도가 많아요. 잠시 뒤 다시 요청해 주세요."})
+          if not app.pairing_active():
             app.new_code()
-            app.update_alert()
-          return self._send(200, {"ok": True, "pairing": app.pairing_active()})
+          app.update_alert()
+          result = {"ok": True, "pairing": app.pairing_active(),
+                    "expires_in": max(0, int(app.code_until - app.clock()))}
+          # 기기 설정의 코드 대화상자만 로컬 요청으로 실제 코드를 읽는다.
+          if ipaddress.ip_address(self.client_address[0]).is_loopback:
+            result["code"] = app.code
+          return self._send(200, result)
         if not app.authed(self._token()):
           return self._send(401, {"error": "기기 연결이 필요해요."})
         if app.limited(self._token()):
@@ -645,6 +663,7 @@ def main():
     _log_error("시작")
     raise
   threading.Thread(target=httpd.serve_forever, daemon=True).start()  # 웹서버를 먼저 띄운다
+  threading.Thread(target=discovery.serve, args=(app, PORT), daemon=True, name="junpilot-discovery").start()
   try:
     from openpilot.junpilot.ready import run_watcher
     threading.Thread(target=run_watcher, daemon=True, name="ready").start()
@@ -691,3 +710,4 @@ def main():
 
 if __name__ == "__main__":
   main()
+
