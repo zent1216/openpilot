@@ -1,0 +1,39 @@
+name: Verify and assemble display firmware 28
+on:
+  push:
+    branches: [codex/package-display-fw28]
+    paths: [".github/fw28/**", ".github/workflows/package-display-fw28.yml"]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble OTA files and verify original hashes
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib, json
+          from pathlib import Path
+          targets = {1: ("162bc5d353ceef469bf1441f7c4340197db85b44", 1567920),
+                     2: ("136ac5445ab48928a0d365a5775d6ed82633f7f8", 1572400)}
+          dest = Path("openpilot/junpilot/web/app")
+          for board, (expected, length) in targets.items():
+              parts = sorted(Path(f".github/fw28/v{board}").glob("*.b64"))
+              assert len(parts) == 16
+              data = base64.b64decode("".join(p.read_text() for p in parts), validate=True)
+              assert len(data) == length and data[0] == 0xE9
+              digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+              assert digest == expected, (board, digest)
+              (dest / f"display-v{board}.bin").write_bytes(data)
+              print(f"board={board} bytes={len(data)} git_sha={digest}")
+          version = json.loads((dest / "version.json").read_text())
+          version["fw"] = 28
+          version["note"] = "보조 화면 펌웨어 28 · OTA 파일 손상 복구, 좌우 점멸 조건과 수신 시각·경로 전환 수정"
+          (dest / "version.json").write_text(json.dumps(version, ensure_ascii=False) + "\n")
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add openpilot/junpilot/web/app/display-v1.bin openpilot/junpilot/web/app/display-v2.bin openpilot/junpilot/web/app/version.json
+          git commit -m "Assemble verified display firmware 28 OTA images"
+          git push origin HEAD:codex/package-display-fw28
