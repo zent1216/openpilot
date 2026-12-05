@@ -1,0 +1,53 @@
+name: Package JunPilot 1.0.75
+on:
+  push:
+    branches: [codex/package-junpilot-75]
+    paths: [junpilot-package-75.json]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and package app and firmware binaries
+        run: |
+          set -euo pipefail
+          manifest="$PWD/junpilot-package-75.json"
+          export MANIFEST="$manifest"
+          work="$(mktemp -d)"
+          git worktree add --detach "$work" c8646028e0e7d28e3c1a94d82f55c79d892a9229
+          export DEST="$work/openpilot/junpilot/web/app"
+          python3 - <<'PY'
+          import hashlib
+          import io
+          import json
+          import os
+          import urllib.request
+          import zipfile
+          from pathlib import Path
+
+          cfg = json.loads(Path(os.environ["MANIFEST"]).read_text())
+          root = Path(os.environ["DEST"])
+          for artifact in cfg["artifacts"]:
+            try:
+              with urllib.request.urlopen(artifact["url"], timeout=60) as response:
+                archive = response.read()
+            except Exception:
+              raise SystemExit("Artifact download failed") from None
+            if hashlib.sha256(archive).hexdigest() != artifact["sha256"]:
+              raise SystemExit("Artifact checksum mismatch")
+            with zipfile.ZipFile(io.BytesIO(archive)) as z:
+              for src, dest in artifact["files"].items():
+                binary = z.read(src)
+                if not binary:
+                  raise SystemExit("Empty release binary")
+                (root / dest).write_bytes(binary)
+          (root / "version.json").write_text(json.dumps(cfg["version"], ensure_ascii=False) + "\n")
+          PY
+          git -C "$work" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C "$work" config user.name 'github-actions[bot]'
+          git -C "$work" add openpilot/junpilot/web/app
+          git -C "$work" diff --cached --check
+          git -C "$work" commit -m 'Deploy JunPilot app 1.0.75 and display firmware'
+          git -C "$work" push origin HEAD:refs/heads/codex/dm-setting-clarity
