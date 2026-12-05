@@ -131,6 +131,7 @@ class Collector:
     self.bc = broadcaster
     self.tracker = DriveTracker(save_dir=drives_dir())
     self.last_state: dict = {}
+    self.last_calibration: dict = {}
     self.parked = False      # P단에 멈춰 있음 (설정 변경 허용용)
     self.parked_t = 0.0
     self.gear = ""
@@ -146,11 +147,15 @@ class Collector:
   def run(self):
     import openpilot.cereal.messaging as messaging
     # 100Hz carState에 맞춰 매번 깨지 않고 0.1초마다 최신 메시지만 읽음 (콤마 부하 줄이기)
-    sm = messaging.SubMaster(['carState', 'selfdriveState', 'radarState', 'carControl', 'modelV2', 'deviceState'])
+    sm = messaging.SubMaster(['carState', 'selfdriveState', 'radarState', 'carControl', 'modelV2', 'deviceState', 'extrinsicsCalibration'])
     while True:
       time.sleep(0.1)  # 10Hz로 처리
       sm.update(0)
       now = time.monotonic()
+      if sm.updated['extrinsicsCalibration'] and sm.valid['extrinsicsCalibration']:
+        cal = sm['extrinsicsCalibration']
+        self.last_calibration = {"rpy": list(cal.rpyCalib), "status": str(cal.calStatus),
+                                 "percent": cal.calPerc, "received_at": now}
       if not sm.seen['deviceState']:
         continue
       # P단 정차 판단은 다른 처리와 분리 (아래에서 오류가 나도 설정 잠금 판단은 계속 돌아야 함)

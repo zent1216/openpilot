@@ -443,6 +443,8 @@ def make_handler(app: App):
                                   "report": app.report_status(),
                                   "dev_mode": bool(store.load("dev.json", {}).get("on", False)),
                                   "update_progress": update_progress()})
+        if path == "/api/calibration":
+          return self._send(200, app.dev.calibration(getattr(app.collector, "last_calibration", None)))
         if path == "/api/settings":
           return self._send(200, app.get_settings())
         if path == "/api/routes":

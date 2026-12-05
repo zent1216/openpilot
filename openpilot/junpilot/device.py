@@ -1,5 +1,7 @@
 """관리 페이지가 장치에 접근하는 부분을 한곳에 모음 (테스트에서는 가짜로 교체)."""
 import os
+import math
+import time
 import signal
 import subprocess
 
@@ -16,6 +18,39 @@ OFFICIAL_SETTINGS = {
   "AlphaLongitudinalEnabled": {"type": "bool", "label": "롱컨 (시험 · 100km/h 이하 · 재부팅 필요)"},
   "LanguageSetting": {"type": "choice_str", "label": "화면 언어", "choices": {"ko": "한국어", "en": "English"}},
 }
+
+
+def calibration_info(rpy, status, percent, pitch_limits, yaw_limits, source=None, age=None):
+  """카메라 시선 기준. 양의 pitch는 아래, 양의 yaw는 왼쪽이다."""
+  limits = {"pitch": [math.degrees(float(v)) for v in pitch_limits],
+            "yaw": [math.degrees(float(v)) for v in yaw_limits]}
+  out = {"available": False, "source": source, "age": age, "status": status,
+         "percent": None, "angles": None, "limits": limits, "within_limits": None, "adjustment": {}}
+  try:
+    progress = float(percent)
+    if math.isfinite(progress):
+      out["percent"] = max(0, min(100, int(progress)))
+    if status not in ("calibrated", "recalibrating", "invalid", "uncalibrated"):
+      return out
+    if status == "uncalibrated" and not out["percent"]:
+      return out
+    if len(rpy) != 3:
+      return out
+    angles = dict(zip(("roll", "pitch", "yaw"), (math.degrees(float(v)) for v in rpy)))
+    if not all(math.isfinite(v) for v in angles.values()):
+      return out
+  except (TypeError, ValueError, OverflowError):
+    return out
+  out["available"] = True
+  out["angles"] = angles
+  out["within_limits"] = all(limits[axis][0] < angles[axis] < limits[axis][1] for axis in ("pitch", "yaw"))
+  # 범위 밖의 축만 0도 기준으로 돌아갈 방향과 참고 조정량을 제시한다.
+  for axis in ("pitch", "yaw"):
+    if not limits[axis][0] < angles[axis] < limits[axis][1]:
+      positive = angles[axis] > 0
+      direction = ("up" if positive else "down") if axis == "pitch" else ("right" if positive else "left")
+      out["adjustment"][axis] = {"direction": direction, "degrees": abs(angles[axis])}
+  return out
 
 
 class Device:
@@ -110,6 +145,28 @@ class Device:
                   "version": f.fwVersion.hex(), "brand": f.brand, "logging": f.logging} for f in CP.carFw],
         }
     return out
+
+
+  def calibration(self, live=None) -> dict:
+    from openpilot.selfdrive.locationd.calibrationd import PITCH_LIMITS, YAW_LIMITS
+
+    if live:
+      age = max(0.0, time.monotonic() - live["received_at"])
+      if age < 3.0:
+        return calibration_info(live["rpy"], live["status"], live["percent"],
+                                PITCH_LIMITS, YAW_LIMITS, source="live", age=round(age, 1))
+    raw = self.params.get("CalibrationParams")
+    if raw:
+      try:
+        from openpilot.cereal import log
+        with log.Event.from_bytes(raw) as msg:
+          cal = msg.extrinsicsCalibration
+          return calibration_info(list(cal.rpyCalib), str(cal.calStatus), cal.calPerc,
+                                  PITCH_LIMITS, YAW_LIMITS, source="saved")
+      except Exception:
+        # 오래된 형식이나 손상된 저장값도 관리자 페이지의 나머지 기능에 영향을 주지 않는다.
+        pass
+    return calibration_info([], "unavailable", None, PITCH_LIMITS, YAW_LIMITS)
 
   def log_root(self) -> str:
     from openpilot.common.hardware.hw import Paths

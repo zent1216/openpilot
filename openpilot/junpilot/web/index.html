@@ -67,6 +67,24 @@
   .hold-ticks { display:flex; justify-content:space-between; font-size:11px; color:var(--dim); margin-top:4px; }
   .hold-btn span { position:relative; color:#fff; font-weight:700; }
   body:not(.dev) .dev-only { display:none !important; }
+
+  .cal-card { background:linear-gradient(140deg,#1b2535,#141a24); }
+  .cal-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
+  .cal-heading h2 { margin:0; color:var(--text); font-size:16px; }
+  .cal-axes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:16px 0; }
+  .cal-axis { min-width:0; padding:12px 8px; text-align:center; border:1px solid #2e3a4d; border-radius:14px; background:#111925; color:#8cc5ff; }
+  .cal-axis .k { display:block; font-size:13px; }
+  .cal-axis svg { display:block; width:100%; max-width:200px; margin:auto; }
+  .cal-axis strong { display:block; color:var(--text); font-size:34px; line-height:1.1; font-variant-numeric:tabular-nums; }
+  .cal-axis strong small { font-size:20px; }
+  .cal-direction { display:block; margin-top:4px; font-size:14px; }
+  .cal-range { display:block; margin-top:10px; font-size:11px; white-space:normal; }
+  .cal-out { color:#ff878c; border-color:#83444c; }
+  .cal-empty { grid-column:1/-1; padding:26px 12px; color:var(--dim); text-align:center; border:1px dashed #364153; border-radius:12px; }
+  .cal-progress-label { font-size:13px; color:var(--dim); }
+  #cal-guide p { margin:10px 0; font-size:14px; }
+  #cal-guide b { color:#a7ceff; margin-right:4px; }
+  .cal-hint { color:var(--dim); font-size:12px; line-height:1.6; margin:12px 0; }
 </style>
 </head>
 <body>
@@ -104,6 +122,17 @@
     <div id="dev-on" class="msg info hidden" style="display:flex;justify-content:space-between;align-items:center">
       <span>개발자 모드가 켜져 있어요</span><a href="#" onclick="setDev(false);return false">끄기</a></div>
     <div class="card"><h2>장치</h2><div id="st-dev"></div></div>
+
+    <div class="card cal-card">
+      <div class="cal-heading"><h2>카메라 장착</h2><span class="pill" id="cal-badge">측정 대기</span></div>
+      <small id="cal-source">보정값을 불러오는 중…</small>
+      <div class="cal-axes" id="cal-axes"><div class="cal-empty">각도 정보를 불러오고 있어요.</div></div>
+      <div class="cal-progress-label" id="cal-progress-label">보정 상태 확인 중</div>
+      <div class="bar"><i id="cal-progress"></i></div>
+      <div id="cal-guide"></div>
+      <p class="cal-hint" id="cal-hint">주행 보정값을 기준으로 표시해요.</p>
+      <button class="b ghost" onclick="resetCalib()">캘리브레이션 초기화</button>
+    </div>
     <div class="card"><h2>차량</h2><div id="st-car"></div></div>
     <div class="card">
       <h2>업데이트</h2>
@@ -114,8 +143,6 @@
       </div>
       <div style="height:8px"></div>
       <button class="b ghost" id="upd-reboot" onclick="reboot()">재부팅 (받은 업데이트 적용)</button>
-      <div style="height:8px"></div>
-      <button class="b ghost" onclick="resetCalib()">캘리브레이션 초기화</button>
       <div style="height:8px"></div>
       <button class="b ghost" onclick="location.href=`http://${location.hostname}:8083/`">복구 페이지 열기</button>
       <div style="height:8px"></div>
@@ -233,7 +260,7 @@ async function api(path, opt={}) {
 }
 const post = (path, body={}) => api(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).catch(e => { note(e.message); throw e; });
 
-function showPair() { $('#pair').classList.remove('hidden'); $('#nav').classList.add('hidden'); document.querySelectorAll('section[id^=tab-]').forEach(s => s.classList.add('hidden')); }
+function showPair() { clearTimeout(calibrationTimer); calibrationRequest++; $('#pair').classList.remove('hidden'); $('#nav').classList.add('hidden'); document.querySelectorAll('section[id^=tab-]').forEach(s => s.classList.add('hidden')); }
 async function pair() {
   try { await post('/api/pair', {code: $('#code').value, name: $('#devname').value}); note('연결됐어요.', 'ok'); start(); } catch {}
 }
@@ -269,11 +296,13 @@ async function updateAct(kind) {
 async function showCode() { try { const j = await post('/api/show_code'); note(j.pairing ? '장치 화면을 확인해 주세요.' : '주행 중에는 코드를 표시할 수 없어요.', j.pairing ? 'info' : 'err'); } catch {} }
 
 function go(t) {
+  clearTimeout(calibrationTimer);
+  calibrationRequest++;
   tab = t;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   document.querySelectorAll('section[id^=tab-]').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + t));
   clearInterval(routeTimer);
-  if (t === 'status') { loadStatus(); loadChangelog().catch(() => {}); }
+  if (t === 'status') { loadCalibration(); loadStatus(); loadChangelog().catch(() => {}); }
   if (t === 'routes') { loadRoutes(); loadJob(); routeTimer = setInterval(loadJob, 2000); }
   if (t === 'settings') loadSettings();
   if (t === 'ai') loadAi();
@@ -310,6 +339,78 @@ async function loadChangelog() {
   }
   $('#st-log').innerHTML = h + '<p><small>지금 설치된 버전까지의 내역이에요. 새 업데이트는 받고 재부팅하면 여기에 보여요.</small></p>';
 }
+
+let calibrationTimer = null, calibrationRequest = 0;
+function calibrationAxis(axis, value, limits) {
+  const pitch = axis === 'pitch';
+  const name = pitch ? '상하 각도' : '좌우 각도';
+  const direction = Math.abs(value) < 0.05 ? '정면' : pitch ? (value > 0 ? '아래쪽' : '위쪽') : (value > 0 ? '왼쪽' : '오른쪽');
+  const outside = value <= limits[0] || value >= limits[1];
+  const rotation = pitch ? value : -value;
+  const drawing = pitch
+    ? '<rect x="-9" y="-23" width="18" height="46" rx="5"/><path d="M9 0h29m-8-7 8 7-8 7"/>'
+    : '<rect x="-21" y="-9" width="42" height="18" rx="5"/><path d="M0-9v-26m-7 8 7-8 7 8"/>';
+  const range = pitch ? '위 ' + Math.abs(limits[0]).toFixed(1) + '° ~ 아래 ' + limits[1].toFixed(1) + '°'
+                      : '오른쪽 ' + Math.abs(limits[0]).toFixed(1) + '° ~ 왼쪽 ' + limits[1].toFixed(1) + '°';
+  return `<div class="cal-axis ${outside ? 'cal-out' : ''}">
+    <span class="k">${name}</span>
+    <svg viewBox="0 0 180 110" aria-hidden="true">
+      <circle cx="90" cy="55" r="43" fill="none" stroke="#303b4c" stroke-dasharray="2 7"/>
+      <path d="M24 55h132M90 8v94" stroke="#303b4c" stroke-dasharray="3 5"/>
+      <g transform="translate(90 55) rotate(${rotation})" fill="#26374b" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${drawing}</g>
+    </svg>
+    <strong>${Math.abs(value).toFixed(1)}<small>°</small></strong>
+    <span class="cal-direction">${direction}</span>
+    <small class="cal-range">${range}</small>
+  </div>`;
+}
+function renderCalibration(c) {
+  const labels = {calibrated:'보정 완료', uncalibrated:'보정 중', recalibrating:'재보정 중', invalid:'장착 각도 확인', unavailable:'측정 대기'};
+  const measured = c?.available && ['pitch','yaw'].every(k => Number.isFinite(c.angles?.[k]) &&
+    Array.isArray(c.limits?.[k]) && c.limits[k].length === 2 && c.limits[k].every(Number.isFinite));
+  const title = measured ? (c.within_limits ? '장착 범위 안' : '각도 조정 필요') : (labels[c?.status] || '측정 대기');
+  $('#cal-badge').textContent = title;
+  $('#cal-badge').className = 'pill' + (measured ? c.within_limits ? ' ok' : ' bad' : '');
+  $('#cal-source').textContent = c?.source === 'live' ? '현재 수신한 보정값' : c?.source === 'saved' ? '저장된 보정값' : '보정값을 기다리고 있어요';
+  $('#cal-axes').innerHTML = measured
+    ? calibrationAxis('pitch', c.angles.pitch, c.limits.pitch) + calibrationAxis('yaw', c.angles.yaw, c.limits.yaw)
+    : '<div class="cal-empty">주행 보정값이 생기면 각도와 방향을 표시해요.</div>';
+  const percent = Number.isFinite(c?.percent) ? Math.max(0, Math.min(100, c.percent)) : null;
+  $('#cal-progress-label').textContent = (labels[c?.status] || '측정 대기') + (percent == null ? '' : ' · ' + percent + '%');
+  $('#cal-progress').style.width = (percent ?? 0) + '%';
+  const directions = {up:'위로', down:'아래로', left:'왼쪽으로', right:'오른쪽으로'};
+  const instructions = measured ? Object.entries(c.adjustment || {}).filter(([axis,a]) =>
+    ['pitch','yaw'].includes(axis) && directions[a.direction] && Number.isFinite(a.degrees)).map(([axis,a]) =>
+      `<p><b>${axis === 'pitch' ? '상하' : '좌우'}</b> 카메라 시선을 ${directions[a.direction]} 약 ${a.degrees.toFixed(1)}° 조정하면 0° 기준에 가까워져요.</p>`).join('') : '';
+  $('#cal-guide').innerHTML = instructions || (measured ? '<p>현재 각도는 장착 허용범위 안에 있어요.</p>' : '');
+  $('#cal-hint').textContent = c?.source === 'saved'
+    ? '저장된 값 기준의 참고 안내예요. 장착 위치를 바꿨다면 다음 주행에서 갱신된 보정값을 확인해 주세요.'
+    : '주행하면서 추정한 카메라 시선 각도예요. 기기를 움직인 직후에는 값이 바로 반영되지 않아요.';
+}
+async function loadCalibration() {
+  const request = ++calibrationRequest;
+  clearTimeout(calibrationTimer);
+  try {
+    const c = await api('/api/calibration');
+    if (request !== calibrationRequest || tab !== 'status' || $('#nav').classList.contains('hidden')) return;
+    renderCalibration(c);
+  } catch (e) {
+    if (request !== calibrationRequest || tab !== 'status') return;
+    renderCalibration(null);
+    $('#cal-source').textContent = '각도 정보를 받지 못했어요';
+    $('#cal-hint').textContent = e.message;
+  } finally {
+    if (request === calibrationRequest && tab === 'status' && !document.hidden && !$('#nav').classList.contains('hidden')) {
+      calibrationTimer = setTimeout(loadCalibration, 2000);
+    }
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(calibrationTimer);
+  calibrationRequest++;
+  if (!document.hidden && tab === 'status' && !$('#nav').classList.contains('hidden')) loadCalibration();
+});
+
 async function loadStatus() {
   const s = await api('/api/status');
   devMode = !!s.dev_mode; applyDev();
@@ -557,7 +658,7 @@ async function saveDrive() {
 }
 async function resetCalib() {
   if (!confirm('캘리브레이션을 초기화할까요?\n다음 주행에서 곧게 몇 분 달리면 다시 맞춰져요.')) return;
-  try { await post('/api/calibration/reset'); note('캘리브레이션을 초기화했어요. 곧게 몇 분 달리면 다시 맞춰져요.', 'ok'); } catch {}
+  try { await post('/api/calibration/reset'); note('캘리브레이션을 초기화했어요. 곧게 몇 분 달리면 다시 맞춰져요.', 'ok'); loadCalibration(); } catch {}
 }
 async function reboot() { if (confirm('장치를 재부팅할까요?')) { try { await post('/api/reboot'); note('재부팅하고 있어요…', 'progress'); } catch {} } }
 async function unpair() { if (confirm('이 기기 연결을 해제할까요?')) { try { await post('/api/unpair'); showPair(); } catch {} } }
