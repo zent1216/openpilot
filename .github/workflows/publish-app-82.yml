@@ -1,0 +1,70 @@
+name: Publish approved JunPilot app 82
+on:
+  push:
+    branches: [junpilot]
+    paths: [.github/workflows/publish-app-82.yml]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: junpilot
+      - name: Download and verify approved APK
+        env:
+          APPROVED_ARCHIVE_URL: 'https://sdmntprkoreacentral.oaiusercontent.com/files/00000000-8be8-8206-b2b0-11a99a9361c2/raw?se=2026-12-06T06%3A52%3A19Z&sp=r&sv=2026-06-06&sr=b&scid=f383c0d7-934c-4ebd-a9e9-3f1137cd2a28&skoid=1e4bb9ed-6bb5-424a-a3aa-79f21566e722&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-12-06T03%3A14%3A53Z&ske=2026-12-07T03%3A14%3A53Z&sks=b&skv=2026-06-06&sig=LjzgaCExdXMVoahWF7HFEAATBFgSFrjsq7tso6QjsSM%3D'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 2 "$APPROVED_ARCHIVE_URL" -o /tmp/junpilot-82.zip
+          echo "2e0ac3916657c0d36e2c52a1a37bd17524c302abbb9000e688d7bbc6a01933eb  /tmp/junpilot-82.zip" | sha256sum -c -
+          unzip -p /tmp/junpilot-82.zip junpilot-82.apk > /tmp/junpilot-82.apk
+          echo "9e14b4ae6d69e59b32e58d4b0a452d59e18f0c25306459bfa330633e00a99129  /tmp/junpilot-82.apk" | sha256sum -c -
+      - name: Verify version and unchanged signing certificate
+        run: |
+          python3 - <<'PY'
+          import glob, os, re, subprocess, zipfile
+          from pathlib import Path
+          tool = sorted(glob.glob(os.environ['ANDROID_HOME'] + '/build-tools/*/apksigner'))[-1]
+          aapt = str(Path(tool).with_name('aapt'))
+          def certificate(path):
+              output = subprocess.check_output([tool, 'verify', '--print-certs', path], text=True)
+              found = re.findall(r'certificate SHA-256 digest: (.+)', output)
+              assert found, output
+              return found
+          assert certificate('/tmp/junpilot-82.apk') == certificate('openpilot/junpilot/web/app/junpilot.apk')
+          package = subprocess.check_output([aapt, 'dump', 'badging', '/tmp/junpilot-82.apk'], text=True)
+          assert "package: name='kr.nusupro.junpilot'" in package
+          assert "versionCode='82'" in package and "versionName='1.0.82'" in package
+          with zipfile.ZipFile('/tmp/junpilot-82.apk') as apk:
+              assert apk.testzip() is None
+          print('APK version, signature and archive verified.')
+          PY
+      - name: Update only approved APK and version files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp /tmp/junpilot-82.apk openpilot/junpilot/web/app/junpilot.apk
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path('openpilot/junpilot/web/app/version.json')
+          data = json.loads(path.read_text())
+          assert data['fw'] == 28 and data['versionCode'] <= 82, data
+          data.update(versionCode=82, versionName='1.0.82', apk='junpilot.apk',
+              note='앱 82 · 블루투스 서비스 종료 복구, 실제 곡선 경로·차선과 앞차 거리 표시, 좌우 측후방 경고 파형 · 보조 화면 펌웨어 28')
+          path.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add openpilot/junpilot/web/app/junpilot.apk openpilot/junpilot/web/app/version.json
+          python3 - <<'PY'
+          import subprocess
+          changed = set(subprocess.check_output(['git', 'diff', '--cached', '--name-only'], text=True).splitlines())
+          assert changed == {'openpilot/junpilot/web/app/junpilot.apk', 'openpilot/junpilot/web/app/version.json'}, changed
+          PY
+          git commit -m "Publish tested JunPilot app 1.0.82 to existing device updater"
+          git push origin HEAD:junpilot
