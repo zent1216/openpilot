@@ -22,6 +22,31 @@ def points(line) -> list[list[float]]:
   return result if len(result) >= 2 else []
 
 
+def side_tracks(sm, now: float, lead_y) -> list[list[float]]:
+  """앞 레이더 트랙 중 옆 차로(1.6~7m)에서 움직이는 차만 골라 [앞 거리, 왼쪽+, 상대속도] 로. 최대 6대. 표시 전용."""
+  if not fresh(sm, "radarTracks", now):
+    return []
+  try:
+    v_ego = float(sm["carState"].vEgo) if fresh(sm, "carState", now) else 0.0
+    pts = list(sm["radarTracks"].points)
+  except (AttributeError, KeyError, TypeError):
+    return []
+  result = []
+  for p in pts:
+    d, y, vr = float(p.dRel), float(p.yRel), float(p.vRel)
+    if not (math.isfinite(d) and math.isfinite(y) and math.isfinite(vr)):
+      continue
+    if not (0.5 <= d <= 80.0 and 1.6 <= abs(y) <= 7.0):
+      continue
+    if v_ego > 3.0 and v_ego + vr < 2.0:  # 서 있는 물체(가드레일·표지판)는 빼기
+      continue
+    if lead_y is not None and abs(y - lead_y) < 1.0:
+      continue
+    result.append([round(d, 1), round(y, 2), round(vr, 1)])
+  result.sort(key=lambda t: t[0])
+  return result[:6]
+
+
 def scene_json(sm, now: float) -> dict:
   scene = {"version": 1, "available": False, "path": [], "lanes": [],
            "lead_y": None, "radar_valid": fresh(sm, "radarState", now),
@@ -30,6 +55,7 @@ def scene_json(sm, now: float) -> dict:
     lead = sm["radarState"].leadOne
     if lead.present and math.isfinite(lead.yRel) and abs(lead.yRel) <= 30:
       scene["lead_y"] = round(lead.yRel, 3)
+  scene["tracks"] = side_tracks(sm, now, scene["lead_y"])
   if not fresh(sm, "modelV2", now):
     return scene
   md = sm["modelV2"]

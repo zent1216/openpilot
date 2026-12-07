@@ -148,7 +148,8 @@ class Collector:
   def run(self):
     import openpilot.cereal.messaging as messaging
     # 100Hz carState에 맞춰 매번 깨지 않고 0.1초마다 최신 메시지만 읽음 (콤마 부하 줄이기)
-    sm = messaging.SubMaster(['carState', 'selfdriveState', 'radarState', 'carControl', 'modelV2', 'deviceState', 'extrinsicsCalibration'])
+    sm = messaging.SubMaster(['carState', 'selfdriveState', 'radarState', 'carControl', 'modelV2', 'deviceState', 'extrinsicsCalibration', 'radarTracks'],
+                              ignore_alive=['radarTracks'], ignore_valid=['radarTracks'], ignore_avg_freq=['radarTracks'])
     while True:
       time.sleep(0.1)  # 10Hz로 처리
       sm.update(0)

@@ -62,3 +62,20 @@ class DrivingSceneTest(unittest.TestCase):
 
 if __name__ == '__main__':
   unittest.main()
+
+  def _with_tracks(self, pts, v_ego=25.0):
+    sm = Messages()
+    sm["carState"] = NS(vEgo=v_ego)
+    sm["radarTracks"] = NS(points=[NS(dRel=d, yRel=y, vRel=v) for d, y, v in pts])
+    for k in ("radarTracks",):
+      sm.logMonoTime[k] = int(100e9); sm.seen[k] = sm.alive[k] = sm.valid[k] = True
+    return sm
+
+  def test_side_lane_moving_cars_are_sent_and_clutter_dropped(self):
+    sm = self._with_tracks([(20, 3.5, -2), (40, -3.6, 1), (15, 3.4, -25), (30, 1.2, 0), (12, 0.2, 0), (90, 3.5, 0)])
+    tracks = scene_module.scene_json(sm, 100.2)["tracks"]
+    self.assertEqual(tracks, [[20, 3.5, -2], [40, -3.6, 1]])  # 정지물체·앞차·같은 차로·먼 것 제외
+
+  def test_no_radar_tracks_means_empty_list(self):
+    self.assertEqual(scene_module.scene_json(Messages(), 100.2)["tracks"], [])
+
