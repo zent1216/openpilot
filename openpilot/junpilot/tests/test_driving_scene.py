@@ -12,7 +12,7 @@ class Messages(dict):
   def __init__(self):
     line = NS(x=[0, 10, 25, 50], y=[0, 0.5, 2, 5])
     super().__init__(modelV2=NS(position=line, laneLines=[line], laneLineProbs=[0.9]),
-                     radarState=NS(leadOne=NS(present=True, yRel=1.25)))
+                     radarState=NS(leadOne=NS(present=True, yRel=1.25, dRel=12.0)))
     self.logMonoTime = dict.fromkeys(("carState", "radarState", "modelV2"), int(100e9))
     self.seen = dict.fromkeys(self.logMonoTime, True)
     self.alive = dict.fromkeys(self.logMonoTime, True)
@@ -72,9 +72,10 @@ if __name__ == '__main__':
     return sm
 
   def test_side_lane_moving_cars_are_sent_and_clutter_dropped(self):
-    sm = self._with_tracks([(20, 3.5, -2), (40, -3.6, 1), (15, 3.4, -25), (30, 1.2, 0), (12, 0.2, 0), (90, 3.5, 0)])
+    sm = self._with_tracks([(20, 3.5, -2), (40, -3.6, 1), (15, 3.4, -25), (12.5, 1.3, 0), (8, 0.2, 0), (90, 3.5, 0), (30, 1.0, 0)])
     tracks = scene_module.scene_json(sm, 100.2)["tracks"]
-    self.assertEqual(tracks, [[20, 3.5, -2], [40, -3.6, 1]])  # 정지물체·앞차·같은 차로·먼 것 제외
+    # 정지물체·선행차 자신·선행차보다 가까운 같은 차로·먼 것 제외, 선행차 너머 같은 차로 차는 포함
+    self.assertEqual(tracks, [[20, 3.5, -2], [30, 1.0, 0], [40, -3.6, 1]])
 
   def test_no_radar_tracks_means_empty_list(self):
     self.assertEqual(scene_module.scene_json(Messages(), 100.2)["tracks"], [])
