@@ -142,6 +142,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     actuatorsApiUnavailableDEPRECATED @89;
     junpilotLongEngage @106;    # 준파일럿: 조향만 중 SET/RES로 롱컨 시작 (켜짐 소리)
     junpilotLongDisengage @107; # 준파일럿: 브레이크로 롱컨만 꺼짐 (꺼짐 소리, 조향은 유지)
+    junpilotSharpCurve @108;    # 준파일럿: 핸들 한계(120도)를 넘는 급커브가 앞에 있음 → 직접 돌리라고 알림
   }
 }
 

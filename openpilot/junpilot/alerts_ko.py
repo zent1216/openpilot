@@ -37,6 +37,8 @@ KO: dict[str, str] = {
   "Lane Departure Detected": "차선 이탈 감지",
   "Stock LKAS: Lane Departure Detected": "순정 차선유지: 차선 이탈 감지",
   "Car Detected in Blindspot": "사각지대에 차가 있어요",
+  "Sharp Curve Ahead": "급커브예요",
+  "Steer by hand": "핸들을 직접 돌려 주세요",
   "Car in Blindspot": "사각지대에 차 있음",
   # 차선 변경
   "Changing Lanes": "차선 변경 중",

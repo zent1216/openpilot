@@ -509,6 +509,21 @@ class SelfdriveD:
       if self.sm['modelV2'].frameDropPerc > 1 and not big_model_settling:
         self.events.add(EventName.modeldLagging)
 
+    # 준파일럿 (PV5): 핸들 한계를 넘는 급커브 미리 알림 (표시 전용)
+    if self.CP.carFingerprint == "KIA_PV5":
+      try:
+        from openpilot.junpilot import sharp_curve
+        if not hasattr(self, "jp_sharp"):
+          self.jp_sharp = sharp_curve.SharpCurve()
+        md = self.sm['modelV2']
+        need = sharp_curve.needed_angle(md.orientationRate.t, md.orientationRate.z, md.velocity.x,
+                                        self.CP.wheelbase, self.CP.steerRatio) if self.sm.valid['modelV2'] else 0.0
+        if self.jp_sharp.update(DT_CTRL, need, CS.vEgo, self.enabled and self.sm['carControl'].latActive,
+                                CS.leftBlinker or CS.rightBlinker):
+          self.events.add(EventName.junpilotSharpCurve)
+      except Exception:
+        pass
+
     # Decrement personality on distance button press
     if self.CP.openpilotLongitudinalControl and self.jp_gap:
       # 준파일럿 (PV5): 순정처럼 4단계. 카메라(순정)가 버튼으로 바꾼 단계를 그대로 따라감 → 계기판 단계와 항상 같음.
