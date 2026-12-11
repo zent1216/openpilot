@@ -15,6 +15,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDX
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop, smooth_value
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
+from openpilot.junpilot import long_safety
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -96,6 +97,10 @@ class LongitudinalPlanner:
         self.jp_decel = int(store.get_settings().get("long_decel", 0))
       except Exception:
         self.jp_decel = 1
+      try:
+        self.mpc.jp_night = long_safety.is_night()
+      except Exception:
+        self.mpc.jp_night = False
     self.jp_decel_frame += 1
     self.mpc.update(sm['radarState'], personality=personality, jp_gap=int(getattr(sm['selfdriveState'], "junpilotGap", 0)),
                     jp_decel=self.jp_decel)
@@ -142,6 +147,11 @@ class LongitudinalPlanner:
                   (output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e)]
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
+    # 준파일럿: 앞차보다 빠르거나 비슷한데 이미 가까우면 더 가속하지 않음 (감속은 그대로)
+    if self.CP.openpilotLongitudinalControl and int(getattr(sm['selfdriveState'], "junpilotGap", 0)):
+      lead = sm['radarState'].leadOne
+      output_a_target = long_safety.cap_accel_toward_lead(float(output_a_target), v_ego, bool(lead.present), float(lead.dRel),
+                                                          float(lead.vLead), self.mpc.t_follow_eff)
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 

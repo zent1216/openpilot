@@ -151,7 +151,11 @@ def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: floa
 
 
 def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capnp._DynamicStructReader,
-             model_v_ego: float, lead_prob: float, low_speed_override: bool = True) -> dict[str, Any]:
+             model_v_ego: float, lead_prob: float, low_speed_override: bool = True,
+             exclude_track_id: int = -1) -> dict[str, Any]:
+  # 준파일럿: 두 번째 앞차가 첫 번째 앞차와 같은 레이더 물체로 잡히지 않게 그 물체는 빼고 찾음
+  if exclude_track_id >= 0:
+    tracks = {k: t for k, t in tracks.items() if t.identifier != exclude_track_id}
   # Determine leads, this is where the essential logic happens
   if len(tracks) > 0 and ready and lead_prob > .5:
     track = match_vision_to_track(v_ego, lead_msg, tracks)
@@ -239,7 +243,9 @@ class RadarD:
           self.lead_prob_filters[i].update(lead_prob)
 
       self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x, low_speed_override=True)
-      self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)
+      lead_one_id = int(self.radar_state.leadOne.radarTrackId) if self.radar_state.leadOne.present else -1
+      self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x,
+                                          low_speed_override=False, exclude_track_id=lead_one_id)
 
       # 준파일럿 (PV5): 옆에서 끼어드는 차를 두 번째 앞차로 넣어 롱컨(MPC)이 미리 간격을 벌리게 함
       cs = sm['carState']
