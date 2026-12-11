@@ -182,6 +182,14 @@ class Controls:
                      CS.leftBlinker or CS.rightBlinker)
       if CC.latActive:
         new_desired_curvature *= self.jp_steer_scale() * (learn.scale(model_curv, CS.vEgo) if learn is not None else 1.0)
+        # 배운 타이밍만큼 모델 경로를 미리 따라간다(커브 진입·탈출을 운전자처럼 조금 일찍). 최대 0.3초.
+        tau = learn.lead_seconds() if learn is not None else 0.0
+        if tau > 0.0:
+          from openpilot.junpilot.curve_learn import curvature_ahead
+          from openpilot.selfdrive.modeld.constants import ModelConstants
+          vx, yr = list(model_v2.velocity.x), list(model_v2.orientationRate.z)
+          new_desired_curvature += (curvature_ahead(vx, yr, ModelConstants.T_IDXS, tau) -
+                                    curvature_ahead(vx, yr, ModelConstants.T_IDXS, 0.0))
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_smooth = LAT_SMOOTH_SECONDS_ANGLE if self.CP.steerControlType == car.CarParams.SteerControlType.angle else LAT_SMOOTH_SECONDS
     lat_delay = self.sm["lateralDelay"].lateralDelay + lat_smooth

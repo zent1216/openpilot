@@ -26,6 +26,7 @@ STYLE = {
 }
 # 커브 감속 정도별 허용 횡가속도 (m/s^2). 0은 끔
 CURVE_LAT = {0: None, 1: 2.6, 2: 2.2, 3: 1.8}
+MAX_CURVE_LAT = 3.2  # 학습을 더해도 넘지 않는 허용 횡가속도 상한 (m/s^2)
 
 # 관리 페이지 서버(주행 기록기)가 읽는 계획기 상태. 장치에서만 기록 (PC 테스트에서는 끔)
 DEBUG_PATH = os.getenv("JUNPILOT_SPEED_DEBUG", "/dev/shm/junpilot_speed.json" if os.path.isdir("/dev/shm") and os.path.exists("/AGNOS") else "")
@@ -143,6 +144,9 @@ class SpeedPlanner:
 
     k_max = max_curvature(list(model.velocity.x), list(model.orientationRate.z)) if model is not None else 0.0
     if self.learner is not None:
+      base_max = CURVE_LAT.get(s["curve_slowdown"])
+      base_lat = base_max + STYLE.get(s["cruise_style"], STYLE[1])["lat_bias"] if base_max is not None else None
+      lat_now = abs(CS.vEgo * float(getattr(CS, "yawRate", 0.0) or 0.0))
       lim_prev = self.debug.get("curve", 0.0) or math.inf
       cam_prev = self.debug.get("camera", 0.0) or math.inf
       got = self.learner.update(now, cruise=cruise, v_ego=CS.vEgo, k_max=k_max,
@@ -151,7 +155,8 @@ class SpeedPlanner:
                                 accel_pressed="accelCruise" in pressed or "resumeCruise" in pressed,
                                 decel_pressed="decelCruise" in pressed or "setCruise" in pressed,
                                 gas_pressed=bool(getattr(CS, "gasPressed", False)), gap_pressed="gapAdjustCruise" in pressed,
-                                cur_gap=int(getattr(CS, "junpilotCruiseGap", 0) or 0), has_lead=self.has_lead)
+                                cur_gap=int(getattr(CS, "junpilotCruiseGap", 0) or 0), has_lead=self.has_lead,
+                                base_lat=base_lat, lat_now=lat_now)
       if got:
         self.learned = got
 
@@ -167,7 +172,7 @@ class SpeedPlanner:
     if max_lat is not None and model is not None:
       adj = self.learner.curve_lat_adj(k_max) if self.learner is not None else 0.0
       lim_curve = curve_limit(CS.vEgo, list(model.velocity.x), list(model.orientationRate.z), list(model.position.x),
-                              max(max_lat + style["lat_bias"] + adj, 1.0), style["decel"])
+                              min(max(max_lat + style["lat_bias"] + adj, 1.0), MAX_CURVE_LAT), style["decel"])
 
     # 단속카메라·구간단속: 차량 순정 내비가 알려준 제한속도 (+여유)
     # 차량 순정 내비가 없으면 엔미러(휴대폰 TMAP)가 보낸 정보를 쓴다
