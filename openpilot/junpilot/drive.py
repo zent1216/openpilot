@@ -16,6 +16,17 @@ from openpilot.junpilot import store
 
 CHUNK = 8 * 1024 * 1024  # 원본 8MB (base64 후 약 11MB, Apps Script 한도 50MB 이내)
 PARALLEL = 3  # 구글 로그인 방식: 동시에 올리는 파일 수
+# 분석 도구(Claude 드라이브 연결)는 10MB 넘는 파일을 못 받음 → 큰 파일은 9MB 조각(name.part00, part01…)으로 나눠 올림.
+# 다시 합칠 때는 조각을 이름 순서대로 이어 붙이면 원본과 같음 (meta.json 'parts'에 원래 이름·크기 기록)
+PART_SIZE = 9 * 1024 * 1024
+
+
+def split_plan(name: str, size: int, part_size: int = PART_SIZE) -> list[tuple[str, int, int]]:
+  """(올릴 이름, 시작 바이트, 길이) 목록. part_size 이하면 원래 이름 그대로 한 개."""
+  if size <= part_size:
+    return [(name, 0, size)]
+  n = -(-size // part_size)
+  return [(f"{name}.part{i:02d}", i * part_size, min(part_size, size - i * part_size)) for i in range(n)]
 
 
 def get_config() -> dict:
@@ -89,21 +100,30 @@ class UploadJob:
     def add(n):
       with lock:
         self.sent_bytes += n
-    meta = json.dumps(self.meta, ensure_ascii=False, indent=2).encode()
+    pieces = []
+    parts = {}
+    for name, path in self.files:
+      plan = split_plan(name, os.path.getsize(path))
+      if len(plan) > 1:
+        parts[name] = {"size": os.path.getsize(path), "parts": [p[0] for p in plan]}
+      pieces += [(pname, path, start, length) for pname, start, length in plan]
+    meta = json.dumps({**self.meta, "parts": parts}, ensure_ascii=False, indent=2).encode()
     gdrive.upload("meta.json", sub["id"], len(meta), [meta])
 
     def one(item):
-      name, path = item
-      size = os.path.getsize(path)
+      name, path, start, length = item
 
       def chunks():
         with open(path, "rb") as f:
-          while b := f.read(gdrive.CHUNK):
+          f.seek(start)
+          left = length
+          while left > 0 and (b := f.read(min(gdrive.CHUNK, left))):
+            left -= len(b)
             yield b
-      gdrive.upload(name, sub["id"], size, chunks(), add)
+      gdrive.upload(name, sub["id"], length, chunks(), add)
     # 휴대폰 핫스팟은 한 줄로 보내면 왕복 대기 때문에 느림: 파일 여러 개를 동시에 보냄
     with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
-      for _ in ex.map(one, self.files):
+      for _ in ex.map(one, pieces):
         pass
 
   def _add_subtitles(self):

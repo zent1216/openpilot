@@ -293,6 +293,8 @@ class App:
       raise RuntimeError("이미 전송 중인 작업이 있어요.")
     route = str(body.get("route", ""))
     kinds = [k for k in body.get("kinds", ["qlog"]) if k in ROUTE_FILES] or ["qlog"]
+    if "qlog" not in kinds:
+      kinds = ["qlog"] + kinds  # 요약 로그는 작아서(구간당 0.5MB) 분석용으로 항상 같이 보냄
     segments = [int(x) for x in (body.get("segments") or [])] or None
     files = self.route_files(route, kinds, segments)
     meta = {"route": route, "kinds": kinds, "note": str(body.get("note", ""))[:500],
