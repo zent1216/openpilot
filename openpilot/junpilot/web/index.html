@@ -512,6 +512,7 @@ async function loadJob() {
   $('#job').innerHTML = `<div class="top" style="display:flex;justify-content:space-between"><span class="name" style="font-size:12px">${esc(job.bundle)}</span><span class="pill ${cls}">${esc(job.state)}</span></div>
     <div class="bar"><i style="width:${job.progress}%"></i></div><small>${job.progress}% · ${size(job.sent_bytes || 0)} / ${size(job.total_bytes || 0)} · 파일 ${job.files.length}개</small>
     ${job.error ? `<div class="msg err" style="margin-top:8px">${esc(job.error)}</div>` : ''}
+    ${job.stats && job.stats.seconds ? `<small style="display:block;margin-top:6px">걸린 시간 ${job.stats.seconds}초 · 평균 ${job.stats.total_mbps ?? '-'} Mbps${job.stats.small_avg_s != null ? ` · 작은 파일 ${job.stats.small_files}개 평균 ${job.stats.small_avg_s}초` : ''}${job.stats.big_mbps != null ? ` · 큰 파일 ${job.stats.big_files}개 ${job.stats.big_mbps} Mbps` : ''}</small>` : ''}
     ${job.link && job.state === '완료' ? `<p><a href="${esc(job.link)}" target="_blank">드라이브에서 폴더 열기</a></p>` : ''}
     ${job.state === '완료' ? '<div class="msg ok" style="margin-top:8px">Claude에게 "로그 올렸어"라고 알려 주세요.</div>' : ''}`;
 }

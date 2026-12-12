@@ -165,33 +165,81 @@ def folder(name: str, parent: str | None = None) -> dict:
   return r.json()
 
 
+_local = threading.local()
+MULTIPART_MAX = 5 * 1024 * 1024  # 이 크기 이하는 한 번에(요청 1번) 올림. 작은 파일은 왕복 횟수가 속도를 정함
+UPLOAD_MULTIPART = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink"
+
+
+def _http() -> requests.Session:
+  """스레드마다 연결을 계속 유지하는 세션 (요청마다 TCP·TLS 를 새로 맺으면 작은 파일이 특히 느려짐)."""
+  s = getattr(_local, "s", None)
+  if s is None:
+    s = requests.Session()
+    a = requests.adapters.HTTPAdapter(pool_connections=2, pool_maxsize=2, max_retries=0)
+    s.mount("https://", a)
+    _local.s = s
+  return s
+
+
+def _retryable(r) -> bool:
+  return r.status_code in (429, 500, 502, 503, 504) or (r.status_code == 403 and "ateLimit" in r.text[:600])
+
+
+def _request(method: str, url: str, tries: int = 5, **kw):
+  """일시적인 오류(연결 끊김·구글의 요청 제한·서버 오류)는 잠깐 쉬었다 다시 보낸다."""
+  for attempt in range(tries):
+    try:
+      r = _http().request(method, url, **kw)
+    except requests.RequestException:
+      _local.s = None  # 끊긴 연결은 버리고 새로 맺음
+      if attempt == tries - 1:
+        raise
+      time.sleep(min(2 ** attempt, 8))
+      continue
+    if _retryable(r) and attempt < tries - 1:
+      time.sleep(min(2 ** attempt, 8) + 0.1 * attempt)
+      continue
+    return r
+  raise RuntimeError("unreachable")
+
+
+def _upload_small(name: str, parent: str, data: bytes) -> dict:
+  """작은 파일: 이름·내용을 한 번에 보냄 (이어 올리기는 요청이 3번 왕복)."""
+  boundary = "jp" + os.urandom(8).hex()
+  meta = json.dumps({"name": name, "parents": [parent]}).encode()
+  body = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n").encode() + meta + \
+         (f"\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n").encode() + data + f"\r\n--{boundary}--".encode()
+  r = _request("POST", UPLOAD_MULTIPART, headers={**_auth(), "Content-Type": f"multipart/related; boundary={boundary}"},
+               data=body, timeout=120)
+  r.raise_for_status()
+  return r.json()
+
+
 def upload(name: str, parent: str, size: int, chunks, on_bytes=lambda n: None) -> dict:
-  """이어 올리기(resumable)로 파일 하나를 올린다. chunks: CHUNK 크기 바이트 묶음을 차례로 내주는 것."""
-  r = requests.post(UPLOAD_URL, headers={**_auth(), "X-Upload-Content-Length": str(size),
-                                         "Content-Type": "application/json; charset=UTF-8"},
-                    json={"name": name, "parents": [parent]}, timeout=30)
+  """파일 하나를 올린다. 5MB 이하는 한 번에, 더 크면 이어 올리기(resumable). chunks: CHUNK 크기 바이트 묶음을 차례로 내주는 것."""
+  if 0 < size <= MULTIPART_MAX:
+    data = b"".join(chunks)
+    res = _upload_small(name, parent, data)
+    on_bytes(len(data))
+    return res
+  r = _request("POST", UPLOAD_URL, headers={**_auth(), "X-Upload-Content-Length": str(size),
+                                            "Content-Type": "application/json; charset=UTF-8"},
+               json={"name": name, "parents": [parent]}, timeout=30)
   r.raise_for_status()
   session = r.headers["Location"]
   if size == 0:
-    r = requests.put(session, headers={"Content-Length": "0"}, data=b"", timeout=60)
+    r = _request("PUT", session, headers={"Content-Length": "0"}, data=b"", timeout=60)
     r.raise_for_status()
     return r.json()
   sent = 0
   for chunk in chunks:
     end = sent + len(chunk) - 1
-    for attempt in range(4):
-      try:
-        r = requests.put(session, headers={"Content-Range": f"bytes {sent}-{end}/{size}"}, data=chunk, timeout=300)
-        if r.status_code in (200, 201):
-          on_bytes(len(chunk))
-          return r.json()
-        if r.status_code == 308:
-          break
-        r.raise_for_status()
-      except Exception:
-        if attempt == 3:
-          raise
-        time.sleep(2 * (attempt + 1))
+    r = _request("PUT", session, headers={"Content-Range": f"bytes {sent}-{end}/{size}"}, data=chunk, timeout=300)
+    if r.status_code in (200, 201):
+      on_bytes(len(chunk))
+      return r.json()
+    if r.status_code != 308:
+      r.raise_for_status()
     sent = end + 1
     on_bytes(len(chunk))
   raise RuntimeError(f"{name} 올리기가 끝나지 않았어요.")

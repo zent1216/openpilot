@@ -15,7 +15,7 @@ import requests
 from openpilot.junpilot import store
 
 CHUNK = 8 * 1024 * 1024  # 원본 8MB (base64 후 약 11MB, Apps Script 한도 50MB 이내)
-PARALLEL = 5  # 구글 로그인 방식: 동시에 올리는 파일 수 (핫스팟 왕복 대기를 숨김, 업로드는 주로 정차 중이라 CPU 부담 적음)
+PARALLEL = 8  # 구글 로그인 방식: 동시에 올리는 파일 수 (핫스팟 왕복 대기를 숨김, 업로드는 주로 정차 중이라 CPU 부담 적음)
 # 분석 도구(Claude 드라이브 연결)는 10MB 넘는 파일을 못 받음 → 큰 파일은 9MB 조각(name.part00, part01…)으로 나눠 올림.
 # 다시 합칠 때는 조각을 이름 순서대로 이어 붙이면 원본과 같음 (meta.json 'parts'에 원래 이름·크기 기록)
 PART_SIZE = 9 * 1024 * 1024
@@ -67,12 +67,13 @@ class UploadJob:
     self.started = time.time()  # noqa: TID251  벽시계 시각(표시용)
     self.finished: float | None = None
     self.link = ""  # 구글 로그인 방식일 때 올린 폴더 주소
+    self.stats: dict = {}  # 올린 뒤 속도 정리 (병목이 어디인지 보려고)
 
   def status(self) -> dict:
     return {"bundle": self.bundle, "state": self.state, "error": self.error,
             "progress": min(100.0, round(100 * self.sent_bytes / self.total_bytes, 1)),
             "sent_bytes": self.sent_bytes, "total_bytes": self.total_bytes, "route": self.meta.get("route", ""),
-            "files": [n for n, _ in self.files], "started": self.started, "finished": self.finished, "link": self.link}
+            "files": [n for n, _ in self.files], "started": self.started, "finished": self.finished, "link": self.link, "stats": self.stats}
 
   def _send_bytes(self, cfg: dict, name: str, data_iter, total_parts: int):
     for part, chunk in enumerate(data_iter):
@@ -110,8 +111,12 @@ class UploadJob:
     meta = json.dumps({**self.meta, "parts": parts}, ensure_ascii=False, indent=2).encode()
     gdrive.upload("meta.json", sub["id"], len(meta), [meta])
 
+    t_lock = threading.Lock()
+    spent = {"small_n": 0, "small_s": 0.0, "big_n": 0, "big_s": 0.0, "big_b": 0}
+
     def one(item):
       name, path, start, length = item
+      t0 = time.monotonic()
 
       def chunks():
         with open(path, "rb") as f:
@@ -121,10 +126,25 @@ class UploadJob:
             left -= len(b)
             yield b
       gdrive.upload(name, sub["id"], length, chunks(), add)
+      dt = time.monotonic() - t0
+      with t_lock:
+        k = "small" if length <= gdrive.MULTIPART_MAX else "big"
+        spent[k + "_n"] += 1
+        spent[k + "_s"] += dt
+        if k == "big":
+          spent["big_b"] += length
     # 휴대폰 핫스팟은 한 줄로 보내면 왕복 대기 때문에 느림: 파일 여러 개를 동시에 보냄
+    # 큰 조각을 먼저 시작해야 마지막에 큰 파일 하나만 남아 기다리는 일이 없음
+    pieces.sort(key=lambda it: -it[3])
+    t_all = time.monotonic()
     with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
       for _ in ex.map(one, pieces):
         pass
+    el = time.monotonic() - t_all
+    self.stats = {"seconds": round(el, 1), "files": len(pieces), "small_files": spent["small_n"], "big_files": spent["big_n"],
+                  "small_avg_s": round(spent["small_s"] / spent["small_n"], 2) if spent["small_n"] else None,
+                  "big_mbps": round(spent["big_b"] * 8 / 1e6 / spent["big_s"], 1) if spent["big_s"] else None,
+                  "total_mbps": round(self.total_bytes * 8 / 1e6 / el, 1) if el > 0 else None}
 
   def _add_subtitles(self):
     """저화질 영상이 있으면 구간마다 자막(.srt)을 만들어 같이 올림 (영상과 같은 이름)."""
