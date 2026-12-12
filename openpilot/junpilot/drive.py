@@ -15,7 +15,7 @@ import requests
 from openpilot.junpilot import store
 
 CHUNK = 8 * 1024 * 1024  # 원본 8MB (base64 후 약 11MB, Apps Script 한도 50MB 이내)
-PARALLEL = 3  # 구글 로그인 방식: 동시에 올리는 파일 수
+PARALLEL = 5  # 구글 로그인 방식: 동시에 올리는 파일 수 (핫스팟 왕복 대기를 숨김, 업로드는 주로 정차 중이라 CPU 부담 적음)
 # 분석 도구(Claude 드라이브 연결)는 10MB 넘는 파일을 못 받음 → 큰 파일은 9MB 조각(name.part00, part01…)으로 나눠 올림.
 # 다시 합칠 때는 조각을 이름 순서대로 이어 붙이면 원본과 같음 (meta.json 'parts'에 원래 이름·크기 기록)
 PART_SIZE = 9 * 1024 * 1024
