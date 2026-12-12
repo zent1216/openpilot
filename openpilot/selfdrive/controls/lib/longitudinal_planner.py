@@ -152,6 +152,12 @@ class LongitudinalPlanner:
       lead = sm['radarState'].leadOne
       output_a_target = long_safety.cap_accel_toward_lead(float(output_a_target), v_ego, bool(lead.present), float(lead.dRel),
                                                           float(lead.vLead), self.mpc.t_follow_eff)
+      # 가까운 앞차가 갑자기 사라지면 1.5초는 가속하지 않음 (순정 카메라가 아직 그 차를 보고 세게 제동하는 경우)
+      if not hasattr(self, "jp_lead_loss"):
+        self.jp_lead_loss = long_safety.LeadLossHold()
+      cap = self.jp_lead_loss.update(DT_MDL, bool(lead.present), float(lead.dRel))
+      if cap is not None:
+        output_a_target = min(output_a_target, cap)
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 

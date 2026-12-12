@@ -83,3 +83,49 @@ def cap_accel_toward_lead(a_target: float, v_ego: float, lead_present: bool, d_r
   if d_rel < (t_follow + ACCEL_CAP_MARGIN_T) * v_ego + stop_distance:
     return ACCEL_CAP_TOWARD_LEAD
   return a_target
+
+
+# 가까운 앞차가 갑자기 사라질 때 바로 가속하지 않기 (2026-12-12 08:58 로그).
+# 커브에서 앞차가 차로를 빠져나가면 레이더가 먼저 놓쳐 오파는 가속하는데, 순정 카메라는 같은 차를 계속 보고
+# 세게 제동(-2.6) → '가속하다 급제동'이 팬텀 브레이크처럼 느껴짐. 잠깐 가속을 멈추고 기다린다(감속은 그대로).
+LEAD_LOSS_NEAR = 35.0    # m, 이보다 가까운 앞차가 사라지면
+LEAD_LOSS_JUMP = 15.0    # m, 앞차 거리가 한 번에 이만큼 멀어져도 '사라짐'으로 봄 (다른 먼 차로 바뀜)
+LEAD_LOSS_HOLD = 1.5     # s, 가속 0으로 묶는 시간
+LEAD_LOSS_RAMP = 1.0     # m/s^2 per s, 그다음 풀어 주는 속도
+
+
+class LeadLossHold:
+  """레이더는 0.05초마다 거리를 조금씩 멀리 옮기며 놓치기도 해서(22→24→38→50→79m), 최근 0.5초 중 가장 가까웠던
+  거리와 비교한다."""
+  WINDOW = 0.5  # s
+
+  def __init__(self):
+    self.recent: list[tuple[float, float]] = []  # (경과 시각, 거리)
+    self.now = 0.0
+    self.t = -1.0  # 사라진 뒤 지난 시간, 음수면 동작 안 함
+
+  def update(self, dt: float, lead_present: bool, d_rel: float) -> float | None:
+    """가속 상한(m/s^2)을 돌려준다. 제한이 없으면 None."""
+    self.now += dt
+    d = d_rel if lead_present and math.isfinite(d_rel) else None
+    self.recent = [(t, x) for t, x in self.recent if self.now - t <= self.WINDOW]
+    near = min((x for _, x in self.recent), default=None)
+    lost = near is not None and near < LEAD_LOSS_NEAR and (d is None or d > near + LEAD_LOSS_JUMP)
+    if lost:
+      if self.t < 0.0 or self.t > LEAD_LOSS_HOLD:
+        self.t = 0.0
+      self.recent = []  # 한 번 잡았으면 같은 사라짐으로 다시 시작하지 않음
+    elif d is not None and d < LEAD_LOSS_NEAR and self.t >= 0.0:
+      self.t = -1.0  # 가까운 앞차를 다시 잡으면 평소 계산(앞차 따라가기)에 맡김
+    if d is not None:
+      self.recent.append((self.now, d))
+    if self.t < 0.0:
+      return None
+    self.t += dt
+    if self.t <= LEAD_LOSS_HOLD + 1e-6:
+      return 0.0
+    cap = max(self.t - LEAD_LOSS_HOLD, 0.0) * LEAD_LOSS_RAMP
+    if cap > 2.0:
+      self.t = -1.0
+      return None
+    return cap
