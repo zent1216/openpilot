@@ -36,9 +36,9 @@ JUNPILOT_SETTINGS = {
   "curve_slowdown": {"type": "int", "default": 2, "min": 0, "max": 3, "label": "커브 감속 (0=끔, 3=많이)", "ready": True},
   # 조향 튜닝: 커브에서 안쪽으로 붙으면 조향 양을 낮추거나 시점을 늦춤
   "curve_steer": {"type": "int", "default": 100, "min": 85, "max": 110,
-                  "label": "커브 조향 양 (%) · 안쪽으로 붙으면 낮추기", "ready": True},
+                  "label": "커브 조향 양 (%) · 안쪽으로 붙으면 낮추기", "ready": True, "section": "보정"},
   "speed_cal": {"type": "int", "default": 103, "min": 95, "max": 110,
-                "label": "표시 속도 보정 (%) · 계기판보다 낮으면 올리기", "ready": True},
+                "label": "표시 속도 보정 (%) · 계기판보다 낮으면 올리기", "ready": True, "section": "보정"},
   "long_gap": {"type": "int", "default": 4, "min": 1, "max": 4, "label": "롱컨 차간거리 (1~4단계)", "ready": True},
   "long_accel": {"type": "choice", "default": 1, "choices": ["천천히", "보통", "빠름"],
                  "label": "롱컨 가속 반응 (앞차가 출발·멀어질 때)", "ready": True},
@@ -54,7 +54,12 @@ JUNPILOT_SETTINGS = {
   "turn_yield_kph": {"type": "int", "default": 30, "min": 0, "max": 40,
                      "label": "방향등 켜고 회전할 때 핸들 넘기기 (km/h 이하)", "ready": True},
   "steer_timing": {"type": "choice", "default": 2, "choices": ["더 일찍", "조금 일찍", "기본", "조금 늦게", "더 늦게"],
-                   "label": "조향 시점 · 커브를 일찍 파고들면 늦게", "ready": True},
+                   "label": "조향 시점 · 커브를 일찍 파고들면 늦게", "ready": True, "section": "보정"},
+  # 차로 안 좌우 위치: 모델이 한쪽으로 붙어 가는 버릇을 천천히 되돌리고, 콤마4 장착 위치만큼 목표를 옮김
+  "lane_center": {"type": "bool", "default": True, "label": "차로 가운데 맞추기 (한쪽으로 붙어 갈 때)", "ready": True,
+                  "section": "보정"},
+  "lane_offset": {"type": "int", "default": 0, "min": -15, "max": 15,
+                  "label": "차로 위치 보정 (cm) · 오른쪽으로 붙으면 +, 왼쪽으로 붙으면 −", "ready": True, "section": "보정"},
 }
 
 STEER_TIMING_OFFSET = [0.10, 0.05, 0.0, -0.05, -0.10]  # 초, 모델이 앞을 내다보는 시간에 더함

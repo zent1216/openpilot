@@ -186,6 +186,10 @@
       <p><small>순정 스마트크루즈의 설정속도만 자동으로 바꿔요. 가속과 제동은 순정 크루즈가 하고, 긴급제동도 그대로 동작해요. 핸들의 크루즈 버튼을 누르면 그 속도를 기억하고 2초 동안 자동 조절을 쉬어요.</small></p>
       <div id="set-jun"></div>
     </div>
+    <div class="card"><h2>보정</h2>
+      <p><small>차로 안 좌우 위치, 커브 조향 양·시점, 표시 속도처럼 내 차와 장착 상태에 맞춰 조금씩 맞추는 값이에요. 카메라 장착 각도는 상태 탭 '카메라 장착'에서 볼 수 있어요.</small></p>
+      <div id="set-cal"></div>
+    </div>
     <button class="b" id="save-btn" onclick="saveSettings()">저장하고 장치에 반영</button>
   </section>
 
@@ -502,7 +506,8 @@ async function loadJob() {
 }
 
 function badge(spec) { return spec.ready === false ? ' <span class="pill acc">준비 중</span>' : ''; }
-function helpText(spec) { return spec.help ? `<div class="help hidden">${esc(spec.help)}</div><a class="help-t" onclick="toggleHelp(this.closest('.setting'))">설명 보기</a>` : ''; }
+function statusText(spec) { return spec.status ? `<div class="st-line" style="color:var(--acc);font-size:13px;margin:4px 0">${esc(spec.status)}</div>` : ''; }
+function helpText(spec) { return statusText(spec) + (spec.help ? `<div class="help hidden">${esc(spec.help)}</div><a class="help-t" onclick="toggleHelp(this.closest('.setting'))">설명 보기</a>` : ''); }
 function control(group, key, spec) { return `<div class="setting">${control1(group, key, spec)}${helpText(spec)}</div>`; }
 function toggleHelp(el, open) {
   const h = el && el.querySelector('.help'); if (!h) return;
@@ -527,7 +532,9 @@ async function loadSettings() {
   $('#set-onroad').classList.toggle('hidden', !settings.onroad);
   $('#save-btn').disabled = settings.onroad;
   $('#set-official').innerHTML = Object.entries(settings.official).map(([k, s]) => control('o', k, s)).join('');
-  $('#set-jun').innerHTML = Object.entries(settings.junpilot).map(([k, s]) => control('j', k, s)).join('');
+  const jun = Object.entries(settings.junpilot);
+  $('#set-jun').innerHTML = jun.filter(([k, s]) => s.section !== '보정').map(([k, s]) => control('j', k, s)).join('');
+  $('#set-cal').innerHTML = jun.filter(([k, s]) => s.section === '보정').map(([k, s]) => control('j', k, s)).join('');
 
 }
 function read(group, key, spec) {

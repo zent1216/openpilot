@@ -162,8 +162,15 @@ class App:
       official[k] = dict(spec, value=self.dev.get_param(k), help=help_for(k))
     jun = store.get_settings()
     # onroad: 예전 앱 호환을 위해 '설정 잠김' 의미로 보냄
+    jsets = {k: dict(spec, value=jun[k], help=help_for(k)) for k, spec in store.JUNPILOT_SETTINGS.items()}
+    try:  # 차로 위치 보정 칸에 최근 주행 상태(몇 cm 치우쳤는지)를 같이 보여 줌
+      from openpilot.junpilot.lane_center import describe
+      if "lane_offset" in jsets:
+        jsets["lane_offset"]["status"] = describe(store.load("lane_center.json", None), bool(jun.get("lane_center", True)))
+    except Exception:
+      pass
     return {"onroad": self.settings_locked(), "driving": self.dev.is_onroad(), "official": official,
-            "junpilot": {k: dict(spec, value=jun[k], help=help_for(k)) for k, spec in store.JUNPILOT_SETTINGS.items()}}
+            "junpilot": jsets, "sections": ["보정"]}
 
   def settings_locked(self) -> bool:
     """설정·업데이트·재부팅은 시동 꺼짐이거나, 켜져 있어도(유틸리티 모드 포함) P단에 멈춰 있을 때만 허용."""

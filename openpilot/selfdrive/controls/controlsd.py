@@ -119,6 +119,40 @@ class Controls:
     except Exception:
       return 0.0
 
+  def jp_lane_center(self, CS, model_v2, model_curv: float, hold: bool) -> float:
+    """차로 가운데 맞추기 보정 곡률 (설정에서 끄면 0). 입력이 이상하면 0."""
+    try:
+      self._jp_lane_n = getattr(self, "_jp_lane_n", 0) - 1
+      if self._jp_lane_n <= 0:
+        self._jp_lane_n = 100
+        from openpilot.junpilot.store import get_settings
+        s = get_settings()
+        self._jp_lane_on = bool(s.get("lane_center", True))
+        self._jp_lane_off = int(s.get("lane_offset", 0)) / 100.0
+        if not hasattr(self, "_jp_lane"):
+          from openpilot.junpilot.lane_center import LaneCenter
+          self._jp_lane = LaneCenter()
+          self._jp_lane_save = 0
+        self._jp_lane_save += 1
+        if self._jp_lane_save >= 60:  # 1분마다 최근 주행 상태를 관리 화면용으로 저장
+          self._jp_lane_save = 0
+          st = self._jp_lane.stats()
+          if st is not None:
+            from openpilot.junpilot import store
+            store.save("lane_center.json", dict(st, on=self._jp_lane_on, offset_cm=round(self._jp_lane_off * 100)))
+      lines, probs = model_v2.laneLines, model_v2.laneLineProbs
+      if len(lines) < 3 or len(probs) < 3 or len(lines[1].y) == 0 or len(lines[2].y) == 0:
+        return 0.0
+      ly, ry = float(lines[1].y[0]), float(lines[2].y[0])
+      if not (math.isfinite(ly) and math.isfinite(ry) and math.isfinite(model_curv)):
+        return 0.0
+      lane_change = model_v2.meta.laneChangeState != LaneChangeState.off
+      return self._jp_lane.update(DT_CTRL, CS.vEgo, True, self._jp_lane_on, self._jp_lane_off, ly, ry,
+                                  float(probs[1]), float(probs[2]), model_curv, bool(CS.leftBlinker or CS.rightBlinker),
+                                  lane_change, bool(CS.steeringPressed or hold))
+    except Exception:
+      return 0.0
+
   def jp_steer_scale(self) -> float:
     from openpilot.junpilot.store import steer_tuning
     scale, off, n = self._jp_steer
@@ -220,9 +254,15 @@ class Controls:
           new_desired_curvature += (curvature_ahead(vx, yr, ModelConstants.T_IDXS, tau) -
                                     curvature_ahead(vx, yr, ModelConstants.T_IDXS, 0.0))
         # 앞차에 바짝 붙었을 때 왼쪽으로 파고들면 차로 중앙 쪽으로 작게 되돌림 (오른쪽으로만, 상한 있음)
-        new_desired_curvature += self.jp_close_lead_center(CS, model_v2)
-      elif hasattr(self, "_jp_center"):
-        self._jp_center.reset()
+        close_corr = self.jp_close_lead_center(CS, model_v2)
+        new_desired_curvature += close_corr
+        # 차로 가운데 맞추기 + 차로 위치 보정(cm): 한쪽으로 붙어 가는 버릇을 몇 초 평균으로 천천히 되돌림
+        new_desired_curvature += self.jp_lane_center(CS, model_v2, model_curv, abs(close_corr) > 1e-6)
+      else:
+        if hasattr(self, "_jp_center"):
+          self._jp_center.reset()
+        if hasattr(self, "_jp_lane"):
+          self._jp_lane.reset()
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_smooth = LAT_SMOOTH_SECONDS_ANGLE if self.CP.steerControlType == car.CarParams.SteerControlType.angle else LAT_SMOOTH_SECONDS
     lat_delay = self.sm["lateralDelay"].lateralDelay + lat_smooth
