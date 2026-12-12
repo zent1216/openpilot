@@ -1,0 +1,46 @@
+"""설정 묶음(카테고리): 관리 페이지와 앱의 설정 화면이 같은 기준으로 타일 메뉴를 만든다.
+
+각 설정에 section(묶음 이름)을 붙여서 보낸다. 묶음 이름을 모르는 예전 앱은 그냥 한 목록으로 보여 준다.
+"""
+
+# (이름, 타일 제목, 타일에 보이는 한 줄 설명, 안쪽 화면 맨 위 안내)
+CATEGORIES: list[tuple[str, str, str, str]] = [
+  ("기본", "기본", "오파 사용 · 단위 · 언어", ""),
+  ("크루즈", "크루즈", "속도 자동 조절 · 차간거리",
+   "순정 스마트크루즈의 설정속도만 자동으로 바꿔요. 가속과 제동은 순정 크루즈가 하고, 긴급제동도 그대로 동작해요. "
+   "핸들의 크루즈 버튼을 누르면 그 속도를 기억하고 2초 동안 자동 조절을 쉬어요."),
+  ("롱컨", "롱컨", "가속 · 감속 · 차간 반응", ""),
+  ("조향", "조향·커브", "차선 변경 · 커브 감속 · 회전", ""),
+  ("내비", "내비·단속", "단속카메라 · 구간단속 감속", ""),
+  ("감시", "운전자 감시", "카메라 알림 · 녹화", ""),
+  ("학습", "자가 학습", "크루즈 · 커브 학습 켜기", ""),
+  ("보정", "보정", "카메라 장착 · 차로 위치 · 속도",
+   "카메라 장착 각도, 차로 안 좌우 위치, 커브 조향 양·시점, 표시 속도처럼 내 차와 장착 상태에 맞춰 조금씩 맞추는 값이에요. "
+   "한 번에 조금씩 바꾸고 달려 본 뒤 다시 맞춰 주세요."),
+]
+
+CATEGORY_NAMES = [c[0] for c in CATEGORIES]
+
+SECTION_OF: dict[str, str] = {
+  # 순정(오픈파일럿) 설정
+  "OpenpilotEnabledToggle": "기본", "IsLdwEnabled": "기본", "IsMetric": "기본",
+  "DisengageOnAccelerator": "기본", "LanguageSetting": "기본",
+  "AlphaLongitudinalEnabled": "롱컨",
+  "AlwaysOnDM": "감시", "RecordFront": "감시", "RecordAudio": "감시",
+  # 준파일럿 설정
+  "cruise_auto": "크루즈", "cruise_style": "크루즈", "follow_gap": "크루즈", "auto_gap": "크루즈", "ready_only": "크루즈",
+  "long_gap": "롱컨", "long_accel": "롱컨", "long_decel": "롱컨", "lead_slowdown": "롱컨", "cutin_slowdown": "롱컨",
+  "lane_change_mode": "조향", "curve_slowdown": "조향", "turn_yield_kph": "조향", "close_lead_center": "조향",
+  "navi_slowdown": "내비", "nmirror": "내비", "navi_margin": "내비",
+  "op_dm_alerts": "감시",
+  "cruise_learn": "학습", "curve_learn": "학습",
+  "curve_steer": "보정", "steer_timing": "보정", "speed_cal": "보정", "lane_center": "보정", "lane_offset": "보정",
+}
+
+
+def section_of(key: str) -> str:
+  return SECTION_OF.get(key, "기본")
+
+
+def categories_payload() -> list[dict]:
+  return [{"name": n, "title": t, "sub": s, "desc": d} for n, t, s, d in CATEGORIES]

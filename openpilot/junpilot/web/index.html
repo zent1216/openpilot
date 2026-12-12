@@ -68,6 +68,16 @@
   .hold-btn span { position:relative; color:#fff; font-weight:700; }
   body:not(.dev) .dev-only { display:none !important; }
 
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 14px; text-align:left; color:var(--text);
+          display:flex; flex-direction:column; gap:6px; min-height:112px; cursor:pointer; font:inherit; }
+  .tile:active { border-color:var(--acc); }
+  .tile .ic { color:var(--acc); width:30px; height:30px; } .tile .ic svg { width:30px; height:30px; }
+  .tile b { font-size:16px; } .tile small { color:var(--dim); font-size:12px; line-height:1.4; }
+  .cat-head { display:flex; align-items:center; gap:12px; margin-bottom:8px; }
+  .cat-head h2 { margin:0; font-size:18px; color:var(--text); }
+  .back { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:8px 12px; font:inherit; font-weight:600; cursor:pointer; }
+  .cat-body { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:6px 14px; margin-bottom:12px; }
   .cal-card { background:linear-gradient(140deg,#1b2535,#141a24); }
   .cal-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
   .cal-heading h2 { margin:0; color:var(--text); font-size:16px; }
@@ -123,16 +133,7 @@
       <span>개발자 모드가 켜져 있어요</span><a href="#" onclick="setDev(false);return false">끄기</a></div>
     <div class="card"><h2>장치</h2><div id="st-dev"></div></div>
 
-    <div class="card cal-card">
-      <div class="cal-heading"><h2>카메라 장착</h2><span class="pill" id="cal-badge">측정 대기</span></div>
-      <small id="cal-source">보정값을 불러오는 중…</small>
-      <div class="cal-axes" id="cal-axes"><div class="cal-empty">각도 정보를 불러오고 있어요.</div></div>
-      <div class="cal-progress-label" id="cal-progress-label">보정 상태 확인 중</div>
-      <div class="bar"><i id="cal-progress"></i></div>
-      <div id="cal-guide"></div>
-      <p class="cal-hint" id="cal-hint">주행 보정값을 기준으로 표시해요.</p>
-      <button class="b ghost" onclick="resetCalib()">캘리브레이션 초기화</button>
-    </div>
+    <div class="card" onclick="openCatFromStatus('보정')" style="cursor:pointer"><h2>카메라 장착</h2><small>설정 ▸ 보정으로 옮겼어요. 눌러서 보기 ›</small></div>
     <div class="card"><h2>차량</h2><div id="st-car"></div></div>
     <div class="card">
       <h2>업데이트</h2>
@@ -181,16 +182,25 @@
   <!-- 설정 -->
   <section id="tab-settings" class="hidden">
     <div id="set-onroad" class="msg info hidden">주행 중에는 설정을 바꿀 수 없어요. P단에 두고 멈춘 상태에서 바꿔 주세요.</div>
-    <div class="card"><h2>기본 설정</h2><div id="set-official"></div></div>
-    <div class="card"><h2>준파일럿 크루즈</h2>
-      <p><small>순정 스마트크루즈의 설정속도만 자동으로 바꿔요. 가속과 제동은 순정 크루즈가 하고, 긴급제동도 그대로 동작해요. 핸들의 크루즈 버튼을 누르면 그 속도를 기억하고 2초 동안 자동 조절을 쉬어요.</small></p>
-      <div id="set-jun"></div>
+    <div id="cat-tiles" class="tiles"></div>
+    <div id="cat-page" class="hidden">
+      <div class="cat-head"><button class="back" onclick="closeCat()">‹ 설정</button><h2 id="cat-title"></h2></div>
+      <p id="cat-desc" class="hidden"><small></small></p>
+      <div id="cat-cal" class="hidden">
+    <div class="card cal-card">
+      <div class="cal-heading"><h2>카메라 장착</h2><span class="pill" id="cal-badge">측정 대기</span></div>
+      <small id="cal-source">보정값을 불러오는 중…</small>
+      <div class="cal-axes" id="cal-axes"><div class="cal-empty">각도 정보를 불러오고 있어요.</div></div>
+      <div class="cal-progress-label" id="cal-progress-label">보정 상태 확인 중</div>
+      <div class="bar"><i id="cal-progress"></i></div>
+      <div id="cal-guide"></div>
+      <p class="cal-hint" id="cal-hint">주행 보정값을 기준으로 표시해요.</p>
+      <button class="b ghost" onclick="resetCalib()">캘리브레이션 초기화</button>
     </div>
-    <div class="card"><h2>보정</h2>
-      <p><small>차로 안 좌우 위치, 커브 조향 양·시점, 표시 속도처럼 내 차와 장착 상태에 맞춰 조금씩 맞추는 값이에요. 카메라 장착 각도는 상태 탭 '카메라 장착'에서 볼 수 있어요.</small></p>
-      <div id="set-cal"></div>
+      </div>
+      <div id="cat-bodies"></div>
+      <button class="b" id="save-btn" onclick="saveSettings()">저장하고 장치에 반영</button>
     </div>
-    <button class="b" id="save-btn" onclick="saveSettings()">저장하고 장치에 반영</button>
   </section>
 
   <!-- AI (자가 학습) -->
@@ -238,7 +248,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-let tab = 'status', settings = null, routeTimer = null;
+let tab = 'status', settings = null, routeTimer = null, cat = null;
 
 // 알림 메시지: 화면 아래에 떠 있어서 스크롤해도 계속 보임. 누르면 닫힘.
 // 완료(ok) 6초·안내(info) 8초 뒤 저절로 사라짐. 진행 중(progress)은 결과로 바뀔 때까지, 오류(err)는 닫을 때까지 남음
@@ -306,9 +316,9 @@ function go(t) {
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   document.querySelectorAll('section[id^=tab-]').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + t));
   clearInterval(routeTimer);
-  if (t === 'status') { loadCalibration(); loadStatus(); loadChangelog().catch(() => {}); }
+  if (t === 'status') { loadStatus(); loadChangelog().catch(() => {}); }
   if (t === 'routes') { loadRoutes(); loadJob(); routeTimer = setInterval(loadJob, 2000); }
-  if (t === 'settings') loadSettings();
+  if (t === 'settings') { cat = null; loadSettings(); }
   if (t === 'ai') loadAi();
   if (t === 'link') loadGdrive();
 }
@@ -391,20 +401,21 @@ function renderCalibration(c) {
     ? '저장된 값 기준의 참고 안내예요. 장착 위치를 바꿨다면 다음 주행에서 갱신된 보정값을 확인해 주세요.'
     : '주행하면서 추정한 카메라 시선 각도예요. 기기를 움직인 직후에는 값이 바로 반영되지 않아요.';
 }
+function calVisible() { return tab === 'settings' && cat === '보정'; }
 async function loadCalibration() {
   const request = ++calibrationRequest;
   clearTimeout(calibrationTimer);
   try {
     const c = await api('/api/calibration');
-    if (request !== calibrationRequest || tab !== 'status' || $('#nav').classList.contains('hidden')) return;
+    if (request !== calibrationRequest || !calVisible() || $('#nav').classList.contains('hidden')) return;
     renderCalibration(c);
   } catch (e) {
-    if (request !== calibrationRequest || tab !== 'status') return;
+    if (request !== calibrationRequest || !calVisible()) return;
     renderCalibration(null);
     $('#cal-source').textContent = '각도 정보를 받지 못했어요';
     $('#cal-hint').textContent = e.message;
   } finally {
-    if (request === calibrationRequest && tab === 'status' && !document.hidden && !$('#nav').classList.contains('hidden')) {
+    if (request === calibrationRequest && calVisible() && !document.hidden && !$('#nav').classList.contains('hidden')) {
       calibrationTimer = setTimeout(loadCalibration, 2000);
     }
   }
@@ -412,7 +423,7 @@ async function loadCalibration() {
 document.addEventListener('visibilitychange', () => {
   clearTimeout(calibrationTimer);
   calibrationRequest++;
-  if (!document.hidden && tab === 'status' && !$('#nav').classList.contains('hidden')) loadCalibration();
+  if (!document.hidden && calVisible() && !$('#nav').classList.contains('hidden')) loadCalibration();
 });
 
 async function loadStatus() {
@@ -531,12 +542,52 @@ async function loadSettings() {
   settings = await api('/api/settings');
   $('#set-onroad').classList.toggle('hidden', !settings.onroad);
   $('#save-btn').disabled = settings.onroad;
-  $('#set-official').innerHTML = Object.entries(settings.official).map(([k, s]) => control('o', k, s)).join('');
-  const jun = Object.entries(settings.junpilot);
-  $('#set-jun').innerHTML = jun.filter(([k, s]) => s.section !== '보정').map(([k, s]) => control('j', k, s)).join('');
-  $('#set-cal').innerHTML = jun.filter(([k, s]) => s.section === '보정').map(([k, s]) => control('j', k, s)).join('');
-
+  renderCats();
+  if (cat) showCat(cat);
 }
+const CAT_ICONS = {
+  기본: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  크루즈: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/>',
+  롱컨: '<path d="M8 5v14M5 8l3-3 3 3M16 19V5M13 16l3 3 3-3"/>',
+  조향: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M3 12h7M14 12h7M12 14v7"/>',
+  내비: '<path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>',
+  감시: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  학습: '<path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M19 17v4M17 19h4"/>',
+  보정: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+};
+function catIcon(name) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${CAT_ICONS[name] || CAT_ICONS['기본']}</svg>`;
+}
+function catItems(name) {
+  const out = [];
+  for (const [k, s] of Object.entries(settings.official)) if ((s.section || '기본') === name) out.push(control('o', k, s));
+  for (const [k, s] of Object.entries(settings.junpilot)) if ((s.section || '기본') === name) out.push(control('j', k, s));
+  return out;
+}
+function renderCats() {
+  const cats = settings.sections || [];
+  $('#cat-tiles').innerHTML = cats.map(c => `<button class="tile" onclick="openCat('${c.name}')"><span class="ic">${catIcon(c.name)}</span><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></button>`).join('');
+  // 모든 묶음의 입력칸을 화면에 만들어 두고(숨김) 저장 때 한꺼번에 읽는다
+  $('#cat-bodies').innerHTML = cats.map(c => `<div class="cat-body hidden" data-cat="${c.name}">${catItems(c.name).join('')}</div>`).join('');
+}
+function showCat(name) {
+  const c = (settings.sections || []).find(x => x.name === name); if (!c) { cat = null; return; }
+  cat = name;
+  $('#cat-tiles').classList.add('hidden'); $('#cat-page').classList.remove('hidden');
+  $('#cat-title').textContent = c.title;
+  const d = $('#cat-desc'); d.classList.toggle('hidden', !c.desc); d.firstElementChild.textContent = c.desc || '';
+  $('#cat-cal').classList.toggle('hidden', name !== '보정');
+  document.querySelectorAll('#cat-bodies .cat-body').forEach(b => b.classList.toggle('hidden', b.dataset.cat !== name || !b.children.length));
+  window.scrollTo(0, 0);
+  if (name === '보정') loadCalibration();
+}
+function openCat(name) { showCat(name); }
+function closeCat() {
+  cat = null; clearTimeout(calibrationTimer); calibrationRequest++;
+  $('#cat-page').classList.add('hidden'); $('#cat-tiles').classList.remove('hidden');
+  window.scrollTo(0, 0);
+}
+async function openCatFromStatus(name) { go('settings'); try { await loadSettings(); } catch { return; } showCat(name); }
 function read(group, key, spec) {
   const el = $(`#${group}-${key}`);
   if (spec.type === 'bool') return el.checked;

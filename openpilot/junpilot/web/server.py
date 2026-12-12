@@ -20,6 +20,7 @@ from urllib.parse import urlparse, unquote, parse_qs
 from openpilot.junpilot import store, drive, gdrive, tracker, discovery
 from openpilot.junpilot.collector import Broadcaster, drives_dir
 from openpilot.junpilot.device import OFFICIAL_SETTINGS
+from openpilot.junpilot.setting_sections import categories_payload, section_of
 from openpilot.junpilot.setting_help import help_for
 
 PORT = int(os.getenv("JUNPILOT_PORT", "8082"))
@@ -159,7 +160,7 @@ class App:
   def get_settings(self) -> dict:
     official = {}
     for k, spec in OFFICIAL_SETTINGS.items():
-      official[k] = dict(spec, value=self.dev.get_param(k), help=help_for(k))
+      official[k] = dict(spec, value=self.dev.get_param(k), help=help_for(k), section=section_of(k))
     jun = store.get_settings()
     # onroad: 예전 앱 호환을 위해 '설정 잠김' 의미로 보냄
     jsets = {k: dict(spec, value=jun[k], help=help_for(k)) for k, spec in store.JUNPILOT_SETTINGS.items()}
@@ -170,7 +171,7 @@ class App:
     except Exception:
       pass
     return {"onroad": self.settings_locked(), "driving": self.dev.is_onroad(), "official": official,
-            "junpilot": jsets, "sections": ["보정"]}
+            "junpilot": jsets, "sections": categories_payload()}
 
   def settings_locked(self) -> bool:
     """설정·업데이트·재부팅은 시동 꺼짐이거나, 켜져 있어도(유틸리티 모드 포함) P단에 멈춰 있을 때만 허용."""
