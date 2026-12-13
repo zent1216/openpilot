@@ -494,6 +494,9 @@ def make_handler(app: App):
         if path == "/api/style":
           from openpilot.junpilot import drive_style
           return self._send(200, drive_style.describe())
+        if path == "/api/nas":
+          from openpilot.junpilot import nas_sync
+          return self._send(200, nas_sync.public_status())
         if path == "/api/gdrive":
           return self._send(200, {"client": gdrive.client() is not None, "connected": gdrive.connected(),
                                   "login": app.gdrive_login.status() if app.gdrive_login else None})
@@ -593,6 +596,19 @@ def make_handler(app: App):
           else:
             cluster_test.stop()
           return self._send(200, cluster_test.status())
+        if path == "/api/nas":
+          from openpilot.junpilot import nas_sync
+          try:
+            if body.get("clear"):
+              nas_sync.clear_config()
+            else:
+              nas_sync.set_config(str(body.get("url", "")))
+          except ValueError as e:
+            return self._send(400, {"error": str(e)})
+          return self._send(200, nas_sync.public_status())
+        if path == "/api/nas/sync":
+          from openpilot.junpilot import nas_sync
+          return self._send(200, {"sent": nas_sync.sync_once(), **nas_sync.public_status()})
         if path == "/api/gdrive/client":
           try:
             gdrive.set_client(str(body.get("client_id", "")), str(body.get("client_secret", "")))
@@ -714,6 +730,11 @@ def main():
     backfill.start(app)
   except Exception:
     _log_error("지난 주행 리포트")
+  try:
+    from openpilot.junpilot import nas_sync
+    nas_sync.start()
+  except Exception:
+    _log_error("NAS 학습 기록 보내기")
   was_onroad = False
   started = time.monotonic()
   recorded = False
