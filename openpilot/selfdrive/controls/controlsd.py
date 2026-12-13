@@ -119,6 +119,36 @@ class Controls:
     except Exception:
       return 0.0
 
+  def jp_drive_style(self, CS, CC):
+    """내 운전 학습: 크루즈를 안 쓰고 직접 속도를 정할 때만 습관을 모은다. 오류가 나도 주행엔 영향 없음."""
+    try:
+      self._jp_style_n = getattr(self, "_jp_style_n", 0) - 1
+      if self._jp_style_n <= 0:
+        self._jp_style_n = 100
+        from openpilot.junpilot.store import get_settings
+        self._jp_style_on = bool(get_settings().get("style_learn", True))
+        if self._jp_style_on and not hasattr(self, "_jp_style"):
+          from openpilot.junpilot.drive_style import DriveStyle
+          self._jp_style = DriveStyle()
+        if hasattr(self, "_jp_style") and os.path.exists(self._jp_style.path + ".reset"):
+          os.remove(self._jp_style.path + ".reset")
+          self._jp_style.reset()
+      if not getattr(self, "_jp_style_on", False):
+        return
+      lead = self.sm['radarState'].leadOne if self.sm.valid['radarState'] else None
+      present = bool(lead is not None and lead.present)
+      # 롱컨(크루즈)을 쓰는 동안은 내 습관이 아니므로 배우지 않음
+      manual = not (CC.longActive or CS.cruiseState.enabled)
+      now = time.monotonic()
+      self._jp_style.update(now, CS.vEgo, CS.aEgo, 0.0, manual, bool(CS.brakePressed),
+                            bool(CS.leftBlinker or CS.rightBlinker), bool(CS.standstill), present,
+                            float(lead.dRel) if present else 0.0, float(lead.vRel) if present else 0.0,
+                            curvature=float(self.curvature))
+      self._jp_style.maybe_save(now)
+      self._jp_style.maybe_apply(now, CS.vEgo)
+    except Exception:
+      pass
+
   def jp_lane_center(self, CS, model_v2, model_curv: float, hold: bool) -> float:
     """차로 가운데 맞추기 보정 곡률 (설정에서 끄면 0). 입력이 이상하면 0."""
     try:
@@ -324,6 +354,8 @@ class Controls:
                                                           CC.enabled and CS.cruiseState.enabled, learned_gap)
       else:
         CC.cruiseControl.junpilotGap = base_gap
+
+    self.jp_drive_style(CS, CC)
 
     hudControl = CC.hudControl
     hudControl.setSpeed = float(CS.vCruiseCluster * CV.KPH_TO_MS)

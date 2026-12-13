@@ -69,6 +69,11 @@ def curve_limit(v_ego: float, velocity: list[float], yaw_rate: list[float], dist
 REASON_NONE, REASON_CURVE, REASON_CAMERA, REASON_LEAD, REASON_CUTIN = 0, 1, 2, 3, 4
 
 
+def style_bias_zero(style: dict) -> float:
+  """배운 값은 이미 내 성향이 반영된 값이라, 성향 보정을 한 번 빼서 뒤에서 다시 더해도 같은 값이 되게 함."""
+  return float(style["lat_bias"])
+
+
 class SpeedPlanner:
   def __init__(self, clock=time.monotonic):
     self.clock = clock
@@ -95,6 +100,17 @@ class SpeedPlanner:
     self.lead_open_t: float | None = None
     self.learner: CruiseLearner | None = None
     self.learned = ""
+
+  def _learned_lat(self, now: float):
+    """내 운전에서 배운 커브 허용 횡가속도 (1분에 한 번만 파일을 읽음). 없으면 None."""
+    if now - getattr(self, "_lat_t", -999.0) > 60.0:
+      self._lat_t = now
+      try:
+        from openpilot.junpilot.drive_style import lat_limit_saved
+        self._lat_v = lat_limit_saved()
+      except Exception:
+        self._lat_v = None
+    return getattr(self, "_lat_v", None)
 
   def _refresh_settings(self):
     now = self.clock()
@@ -174,6 +190,12 @@ class SpeedPlanner:
     style = STYLE.get(s["cruise_style"], STYLE[1])
     lim_curve = math.inf
     max_lat = CURVE_LAT.get(s["curve_slowdown"])
+    if not s.get("auto_slow", True):
+      max_lat = None
+    elif max_lat is not None and s.get("style_learn", True):
+      learned_lat = self._learned_lat(now)
+      if learned_lat is not None:
+        max_lat = learned_lat - style_bias_zero(style)  # 내가 직접 낸 횡가속도를 기준으로 (성향 보정은 아래서 더해짐)
     if max_lat is not None and model is not None:
       adj = self.learner.curve_lat_adj(k_max) if self.learner is not None else 0.0
       lim_curve = curve_limit(CS.vEgo, list(model.velocity.x), list(model.orientationRate.z), list(model.position.x),
@@ -189,7 +211,7 @@ class SpeedPlanner:
     if navi <= 0 or round(navi * 3.6) != self.camera_override:
       self.camera_override = None
     self.camera_navi = round(navi * 3.6)
-    if s.get("navi_slowdown", True) and navi > 0 and self.camera_override is None:
+    if s.get("navi_slowdown", True) and s.get("auto_slow", True) and navi > 0 and self.camera_override is None:
       learned_margin = self.learner.margin_adj() if self.learner is not None else 0.0
       self.camera_limit = navi + (s.get("navi_margin", 0) + learned_margin) * KPH
 

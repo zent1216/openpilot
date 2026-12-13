@@ -483,6 +483,9 @@ def make_handler(app: App):
           return self._send(200, {"items": changelog.history(BASEDIR)})
         if path == "/api/ai":
           return self._send(200, app.ai_summary())
+        if path == "/api/style":
+          from openpilot.junpilot import drive_style
+          return self._send(200, drive_style.describe())
         if path == "/api/gdrive":
           return self._send(200, {"client": gdrive.client() is not None, "connected": gdrive.connected(),
                                   "login": app.gdrive_login.status() if app.gdrive_login else None})
@@ -595,6 +598,13 @@ def make_handler(app: App):
           # 개발자 모드: 구글 드라이브 전송·원본 로그 등 개발용 기능 보이기
           store.save("dev.json", {"on": bool(body.get("on"))})
           return self._send(200, {"ok": True, "dev_mode": bool(body.get("on"))})
+        if path == "/api/style/reset":
+          from openpilot.junpilot import drive_style
+          learner = drive_style.DriveStyle()
+          learner.reset()
+          with open(learner.path + ".reset", "w"):  # 주행 중이면 제어 프로세스가 1초 안에 지움
+            pass
+          return self._send(200, {"ok": True})
         if path == "/api/cruise_learn/reset":
           from openpilot.junpilot import cruise_learn
           learner = cruise_learn.CruiseLearner()

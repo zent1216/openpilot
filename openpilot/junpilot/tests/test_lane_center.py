@@ -90,7 +90,9 @@ def test_describe():
 def test_settings_have_calibration_section():
   from openpilot.junpilot.store import JUNPILOT_SETTINGS, validate_setting
   from openpilot.junpilot.setting_help import help_for
-  for k in ("lane_center", "lane_offset", "curve_steer", "steer_timing", "speed_cal"):
+  for k in ("lane_center", "curve_steer", "steer_timing", "speed_cal"):
     assert JUNPILOT_SETTINGS[k]["section"] == "보정"
+  assert JUNPILOT_SETTINGS["lane_offset"]["section"] == "주행"
+  for k in ("lane_center", "lane_offset", "curve_steer", "steer_timing", "speed_cal"):
     assert help_for(k)
   assert validate_setting("lane_offset", -15) == -15

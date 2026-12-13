@@ -5,6 +5,9 @@
 
 # (이름, 타일 제목, 타일에 보이는 한 줄 설명, 안쪽 화면 맨 위 안내)
 CATEGORIES: list[tuple[str, str, str, str]] = [
+  ("주행", "주행", "성향 · 차간거리 · 자동 감속 · 차선 위치",
+   "자주 쓰는 것만 모았어요. 나머지는 '고급 설정'에 있고, 평소엔 안 건드려도 돼요. "
+   "직접 운전할 때 내 습관(커브 속도·차간거리·출발 가속)을 자동으로 배워서 맞춰 줘요."),
   ("기본", "기본", "오파 사용 · 단위 · 언어", ""),
   ("크루즈", "크루즈", "속도 자동 조절 · 차간거리",
    "순정 스마트크루즈의 설정속도만 자동으로 바꿔요. 가속과 제동은 순정 크루즈가 하고, 긴급제동도 그대로 동작해요. "
@@ -21,20 +24,24 @@ CATEGORIES: list[tuple[str, str, str, str]] = [
 
 CATEGORY_NAMES = [c[0] for c in CATEGORIES]
 
+# '고급 설정' 타일 안으로 들어가는 묶음 (주행·기본만 바로 보임)
+ADVANCED = [n for n in ("크루즈", "롱컨", "조향", "내비", "감시", "학습", "보정")]
+
 SECTION_OF: dict[str, str] = {
+  "cruise_style": "주행", "long_gap": "주행", "auto_slow": "주행", "lane_offset": "주행", "style_learn": "주행",
   # 순정(오픈파일럿) 설정
   "OpenpilotEnabledToggle": "기본", "IsLdwEnabled": "기본", "IsMetric": "기본",
   "DisengageOnAccelerator": "기본", "LanguageSetting": "기본",
   "AlphaLongitudinalEnabled": "롱컨",
   "AlwaysOnDM": "감시", "RecordFront": "감시", "RecordAudio": "감시",
   # 준파일럿 설정
-  "cruise_auto": "크루즈", "cruise_style": "크루즈", "follow_gap": "크루즈", "auto_gap": "크루즈", "ready_only": "크루즈",
-  "long_gap": "롱컨", "long_accel": "롱컨", "long_decel": "롱컨", "lead_slowdown": "롱컨", "cutin_slowdown": "롱컨",
+  "cruise_auto": "크루즈", "follow_gap": "크루즈", "auto_gap": "크루즈", "ready_only": "크루즈",
+  "long_accel": "롱컨", "long_decel": "롱컨", "lead_slowdown": "롱컨", "cutin_slowdown": "롱컨",
   "lane_change_mode": "조향", "curve_slowdown": "조향", "turn_yield_kph": "조향", "close_lead_center": "조향",
   "navi_slowdown": "내비", "nmirror": "내비", "navi_margin": "내비",
   "op_dm_alerts": "감시",
   "cruise_learn": "학습", "curve_learn": "학습",
-  "curve_steer": "보정", "steer_timing": "보정", "speed_cal": "보정", "lane_center": "보정", "lane_offset": "보정",
+  "curve_steer": "보정", "steer_timing": "보정", "speed_cal": "보정", "lane_center": "보정",
 }
 
 
@@ -43,4 +50,4 @@ def section_of(key: str) -> str:
 
 
 def categories_payload() -> list[dict]:
-  return [{"name": n, "title": t, "sub": s, "desc": d} for n, t, s, d in CATEGORIES]
+  return [{"name": n, "title": t, "sub": s, "desc": d, "advanced": n in ADVANCED} for n, t, s, d in CATEGORIES]
