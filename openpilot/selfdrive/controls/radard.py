@@ -9,6 +9,7 @@ from openpilot.cereal import messaging, log
 from opendbc.car.structs import car
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
+from openpilot.junpilot.lead_filter import cutin_ok, lead_two_ok
 from openpilot.common.realtime import DT_MDL, Priority, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.simple_kalman import KF1D
@@ -251,12 +252,15 @@ class RadarD:
       cs = sm['carState']
       cut_v, cut_d = float(getattr(cs, "junpilotCutInSpeed", 0.0)), float(getattr(cs, "junpilotCutInDist", 0.0))
       lead_one = self.radar_state.leadOne
-      if cut_v > 0.0 and cut_d > 0.0 and (not lead_one.present or cut_d < lead_one.dRel):
+      if cutin_ok(cut_v, cut_d) and (not lead_one.present or cut_d < lead_one.dRel):
         self.radar_state.leadTwo = {
           "dRel": cut_d, "yRel": float(getattr(cs, "junpilotCutInLat", 0.0)), "vRel": cut_v - self.v_ego,
           "vLead": cut_v, "vLeadK": cut_v, "aLeadK": 0.0, "aLeadTau": _LEAD_ACCEL_TAU,
           "present": True, "modelProb": 1.0, "radar": True, "radarTrackId": -2,
         }
+      # 준파일럿: 엉뚱한 두 번째 앞차(옆 차선 차·카메라 추정 튐) 때문에 브레이크 밟지 않게 걸러냄 (팬텀 브레이크)
+      if not lead_two_ok(self.radar_state.leadOne, self.radar_state.leadTwo):
+        self.radar_state.leadTwo = {"present": False}
 
   def publish(self, pm: messaging.PubMaster):
     assert self.radar_state is not None

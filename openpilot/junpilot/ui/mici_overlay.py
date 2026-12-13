@@ -5,6 +5,8 @@
   경고음은 공식 '차선 변경 차단(laneChangeBlocked)' 알림이 담당
 - 순정 크루즈 차간거리 단계 (왼쪽 아래 막대 4개)
 - 신호 상태 추정 (오른쪽 위, 빨강=정지 신호 / 초록=출발 신호). 모델 정지 계획으로 추정한 것 (traffic.py)
+- 자동 감속 이유 (오른쪽 위 주황 표시: 커브 모양 / 카메라 모양 + 낮춘 목표 속도). 앞차 없이 줄일 때 팬텀 브레이크로
+  오해하지 않게 (12/13 로그)
 앞차 추적 표시는 mici/onroad/model_renderer.py 의 리드 막대를 순정 크루즈 차량에서도 켜서 보여준다.
 장치 글꼴에 한글이 없을 수 있어 화면에는 숫자·도형만 그린다.
 """
@@ -15,6 +17,8 @@ import raylib_nb as rl
 
 from openpilot.system.ui.lib.polygon import draw_polygon
 from openpilot.junpilot.traffic import GREEN, NONE, RED, TrafficLight
+from openpilot.system.ui.lib.application import gui_app, FontWeight
+from openpilot.system.ui.lib.text_measure import measure_text_cached
 
 LANE_COLOR = (55, 138, 221)
 BSM_COLOR = (255, 30, 30)  # 진한 빨강 (불투명)
@@ -22,6 +26,8 @@ DEFAULT_LANE_WIDTH = 3.6
 LANE_LINE_PROB = 0.3
 TARGET_LANE_DIST = (4.0, 60.0)
 BSM_WIDTH = 34
+REASON_COLOR = (255, 160, 40)
+REASON_CURVE, REASON_CAMERA = 1, 2
 
 
 def target_lane_corners(lines: list[np.ndarray], probs: np.ndarray, path: np.ndarray, left: bool, z_off: float) -> np.ndarray | None:
@@ -65,6 +71,10 @@ class JunpilotOverlay:
     self.traffic = TrafficLight()
     self.tl_alpha = 0.0
     self.tl_color = (0, 0, 0)
+    self.reason_alpha = 0.0
+    self.reason = 0
+    self.reason_kph = 0
+    self._font = None
 
   @staticmethod
   def _ease(cur: float, target: float, rate: float = 0.25) -> float:
@@ -77,6 +87,43 @@ class JunpilotOverlay:
     if cs.cruiseState.enabled and cs.junpilotCruiseGap > 0:
       self._draw_gap(rect, cs.junpilotCruiseGap)
     self._draw_traffic(rect, sm, cs)
+    try:
+      self._draw_reason(rect, sm['carControl'].cruiseControl)
+    except Exception:
+      pass  # 표시 하나 때문에 주행 화면이 멈추면 안 됨
+
+  def _draw_reason(self, rect, cc):
+    reason = int(getattr(cc, "junpilotTargetReason", 0))
+    if reason in (REASON_CURVE, REASON_CAMERA) and cc.junpilotTargetSpeed > 0:
+      self.reason, self.reason_kph = reason, int(round(cc.junpilotTargetSpeed * 3.6))
+    else:
+      reason = 0
+    self.reason_alpha = self._ease(self.reason_alpha, 1.0 if reason else 0.0, 0.3)
+    if self.reason_alpha < 0.02 or not self.reason:
+      return
+    if self._font is None:
+      self._font = gui_app.font(FontWeight.BOLD)
+    a = int(255 * self.reason_alpha)
+    col = rl.Color(*REASON_COLOR, a)
+    text = str(self.reason_kph)
+    size = 40
+    tw = measure_text_cached(self._font, text, size).x
+    w, h = 64 + tw + 18, 56
+    x, y = rect.x + rect.width - w - 28, rect.y + 74  # 신호 표시 아래
+    rl.draw_rectangle_rounded(rl.Rectangle(x, y, w, h), 0.4, 8, rl.Color(0, 0, 0, int(160 * self.reason_alpha)))
+    cx, cy = x + 32, y + h / 2
+    if self.reason == REASON_CURVE:
+      # 꺾이는 화살표 (↱): 세로 막대 + 가로 막대 + 화살촉
+      rl.draw_rectangle_rounded(rl.Rectangle(cx - 14, cy - 8, 8, 26), 0.5, 4, col)
+      rl.draw_rectangle_rounded(rl.Rectangle(cx - 14, cy - 8, 24, 8), 0.5, 4, col)
+      head = [(cx + 20, cy - 4), (cx + 8, cy - 16), (cx + 8, cy + 8)]
+      rl.draw_triangle_fan(head, len(head), col)
+    else:
+      # 카메라 모양
+      rl.draw_rectangle_rounded(rl.Rectangle(cx - 18, cy - 12, 36, 24), 0.3, 6, col)
+      rl.draw_circle(int(cx), int(cy), 7, rl.Color(0, 0, 0, a))
+      rl.draw_rectangle_rec(rl.Rectangle(cx - 8, cy - 17, 12, 6), col)
+    rl.draw_text_ex(self._font, text, rl.Vector2(x + 64, y + (h - size) / 2), size, 0, col)
 
   def _draw_traffic(self, rect, sm, cs):
     md, lead = sm['modelV2'], sm['radarState'].leadOne

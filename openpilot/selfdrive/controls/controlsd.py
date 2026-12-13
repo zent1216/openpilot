@@ -308,6 +308,7 @@ class Controls:
       self.jp_speed.op_enabled = bool(CC.enabled)
       jp_target = self.jp_speed.update(CS, self.sm['modelV2'])  # 운전자 설정속도 기억을 위해 항상 호출
       CC.cruiseControl.junpilotTargetSpeed = float(jp_target) if CC.enabled else 0.0
+      CC.cruiseControl.junpilotTargetReason = int(self.jp_speed.reason) if (CC.enabled and jp_target > 0) else 0
       CC.cruiseControl.junpilotTurnYieldSpeed = float(self.jp_speed.settings.get("turn_yield_kph", 30)) / 3.6
       from openpilot.junpilot import cluster_test
       CC.cruiseControl.junpilotClusterTest = cluster_test.current_step(CS.vEgo)

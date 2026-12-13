@@ -66,6 +66,9 @@ def curve_limit(v_ego: float, velocity: list[float], yaw_rate: list[float], dist
   return lim if lim < 1e3 else math.inf
 
 
+REASON_NONE, REASON_CURVE, REASON_CAMERA, REASON_LEAD, REASON_CUTIN = 0, 1, 2, 3, 4
+
+
 class SpeedPlanner:
   def __init__(self, clock=time.monotonic):
     self.clock = clock
@@ -77,6 +80,7 @@ class SpeedPlanner:
     self.target = 0.0
     self.release_t: float | None = None
     self.camera_limit = math.inf
+    self.reason = REASON_NONE  # 목표를 낮춘 이유 (REASON_*)
     self.debug: dict = {}
     self.debug_t = 0.0
     self.has_lead = False  # controlsd가 넣어 줌 (차간거리 학습용)
@@ -162,6 +166,7 @@ class SpeedPlanner:
 
     if not s["cruise_auto"] or not cruise or self.driver_set <= 0 or self.driver_pending_t is not None:
       self.target = 0.0
+      self.reason = REASON_NONE
       self.debug = {"driver_set": self.driver_set, "curve": 0.0, "camera": 0.0, "target": 0.0}
       self._write_debug(now)
       return 0.0
@@ -192,6 +197,10 @@ class SpeedPlanner:
     lim_cutin = self._cutin_limit(CS, s)
 
     want = max(min(self.driver_set, lim_curve, self.camera_limit, lim_lead, lim_cutin), MIN_TARGET)
+    # 화면·로그에 감속 이유를 남김 (12/13: 앞차 없이 줄인 걸 팬텀 브레이크로 느낌)
+    lims = ((REASON_CURVE, lim_curve), (REASON_CAMERA, self.camera_limit), (REASON_LEAD, lim_lead), (REASON_CUTIN, lim_cutin))
+    low = min(lims, key=lambda x: x[1])
+    want_reason = low[0] if low[1] < self.driver_set - 0.5 * KPH else REASON_NONE
 
     # 내릴 때는 바로, 올릴 때는 여유가 생기고 잠시 유지돼야 올림 (출렁임 방지)
     # 다시 올릴 때는 한 번에 운전자 설정속도로 올리지 않고 '지금 속도 + RETURN_AHEAD'까지만:
@@ -199,6 +208,7 @@ class SpeedPlanner:
     if self.target <= 0 or want < self.target:
       self.target = want
       self.release_t = None
+      self.reason = want_reason
     else:
       up = min(want, max(CS.vEgo + RETURN_AHEAD, self.target))
       if up > self.target + RELEASE_MARGIN or (up >= want and up > self.target):
@@ -210,6 +220,10 @@ class SpeedPlanner:
       else:
         self.release_t = None
 
+    if self.target >= self.driver_set - 0.5 * KPH:
+      self.reason = REASON_NONE
+    elif want_reason != REASON_NONE and want <= self.target + 0.5 * KPH:
+      self.reason = want_reason
     self.debug = {"driver_set": self.driver_set, "curve": lim_curve if math.isfinite(lim_curve) else 0.0,
                   "camera": self.camera_limit if math.isfinite(self.camera_limit) else 0.0, "target": self.target,
                   "navi_kind": navi_kind, "navi_limit": navi,

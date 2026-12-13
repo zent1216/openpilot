@@ -263,3 +263,18 @@ def test_driver_raise_during_camera_kept(planner):
   for _ in range(20):
     t = step(p, clk, c, model(78 * KPH))
   assert abs(t * 3.6 - 80) < 0.1
+
+
+def test_reason_reported(planner):
+  """12/13: 앞차 없이 줄이면 이유를 화면·로그에 남김."""
+  p, clk = planner
+  step(p, clk, cs(100), model(100 * KPH))
+  assert p.reason == speed.REASON_NONE
+  step(p, clk, cs(100), model(100 * KPH, radius=150))
+  assert p.reason == speed.REASON_CURVE
+  for _ in range(60):
+    step(p, clk, cs(100), model(100 * KPH))
+  c = cs(100)
+  c.junpilotNaviLimit = 80 * KPH
+  step(p, clk, c, model(100 * KPH))
+  assert p.reason == speed.REASON_CAMERA
