@@ -292,6 +292,14 @@ class App:
             if os.path.isfile(fp):
               files.append((f"{seg:03d}_{fname}", fp))
               break
+    # 쉐도잉 기록(내 운전 습관): 작아서 항상 같이 보냄. NAS 분석기가 이걸로 배움
+    try:
+      from openpilot.junpilot import shadow_log
+      sp = shadow_log.path_for(route)
+      if os.path.isfile(sp) and files:
+        files.append(("shadow.jsonl", sp))
+    except Exception:
+      pass
     if not files:
       raise FileNotFoundError("보낼 파일이 없어요.")
     return files

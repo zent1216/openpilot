@@ -119,6 +119,41 @@ class Controls:
     except Exception:
       return 0.0
 
+  def _jp_route(self) -> str:
+    v = self.params.get("CurrentRoute")
+    return v.decode() if isinstance(v, bytes) else (v or "")
+
+  def jp_shadow(self, CS, CC, model_v2):
+    """쉐도잉 기록: 모델이 하려던 것 vs 내가 한 조작을 0.1초마다 한 줄 (설정에서 끄면 멈춤). 오류가 나도 주행엔 영향 없음."""
+    try:
+      self._jp_sh_n = getattr(self, "_jp_sh_n", 0) - 1
+      if self._jp_sh_n <= 0:
+        self._jp_sh_n = 100
+        from openpilot.junpilot.store import get_settings
+        self._jp_sh_on = bool(get_settings().get("shadow_log", True))
+        if self._jp_sh_on and not hasattr(self, "_jp_sh"):
+          from openpilot.junpilot.shadow_log import ShadowLog
+          self._jp_sh = ShadowLog(self._jp_route)
+      if not getattr(self, "_jp_sh_on", False) or CS.vEgo < 0.5:
+        return
+      from openpilot.junpilot.cruise_learn import max_curvature
+      lead = self.sm['radarState'].leadOne if self.sm.valid['radarState'] else None
+      present = bool(lead is not None and lead.present)
+      lines = model_v2.laneLines
+      self._jp_sh.update(time.monotonic(), {
+        "v": float(CS.vEgo), "a": float(CS.aEgo), "steer_deg": float(CS.steeringAngleDeg), "curv": float(self.curvature),
+        "curv_model": float(model_v2.action.desiredCurvature), "a_model": float(model_v2.action.desiredAcceleration),
+        "k_ahead": max_curvature(list(model_v2.velocity.x), list(model_v2.orientationRate.z)),
+        "drv_tq": float(CS.steeringTorque), "brake": int(CS.brakePressed), "gas": int(CS.gasPressed),
+        "blinker": int(CS.leftBlinker) + 2 * int(CS.rightBlinker), "lat": int(CC.latActive), "long": int(CC.longActive),
+        "cruise": int(CS.cruiseState.enabled), "set_kph": float(CS.cruiseState.speed) * 3.6,
+        "lead": int(present), "d_rel": float(lead.dRel) if present else 0.0, "v_rel": float(lead.vRel) if present else 0.0,
+        "lane_l": float(lines[1].y[0]) if len(lines) > 2 and len(lines[1].y) else 0.0,
+        "lane_r": float(lines[2].y[0]) if len(lines) > 2 and len(lines[2].y) else 0.0,
+        "steer_pressed": int(CS.steeringPressed), "gap": int(getattr(CS, "junpilotCruiseGap", 0) or 0)})
+    except Exception:
+      pass
+
   def jp_drive_style(self, CS, CC):
     """내 운전 학습: 크루즈를 안 쓰고 직접 속도를 정할 때만 습관을 모은다. 오류가 나도 주행엔 영향 없음."""
     try:
@@ -356,6 +391,7 @@ class Controls:
         CC.cruiseControl.junpilotGap = base_gap
 
     self.jp_drive_style(CS, CC)
+    self.jp_shadow(CS, CC, self.sm['modelV2'])
 
     hudControl = CC.hudControl
     hudControl.setSpeed = float(CS.vCruiseCluster * CV.KPH_TO_MS)

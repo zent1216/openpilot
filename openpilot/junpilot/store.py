@@ -22,6 +22,7 @@ def data_dir() -> str:
 JUNPILOT_SETTINGS = {
   "cruise_auto": {"type": "bool", "default": True, "label": "크루즈 속도 자동 조절", "ready": True},
   "auto_slow": {"type": "bool", "default": True, "label": "단속·커브에서 자동으로 속도 줄이기", "ready": True},
+  "shadow_log": {"type": "bool", "default": True, "label": "주행 습관 기록 (내 운전 학습용, 1초에 10번 가볍게)", "ready": True},
   "style_learn": {"type": "bool", "default": True, "label": "내 운전 따라 배우기 (직접 운전할 때)", "ready": True},
   "cruise_style": {"type": "choice", "default": 1, "choices": ["부드럽게", "보통", "빠르게"], "label": "주행 성향", "ready": True},
   "follow_gap": {"type": "choice", "default": 0, "choices": ["그대로 두기", "1단 (가깝게)", "2단", "3단", "4단 (멀게)"],

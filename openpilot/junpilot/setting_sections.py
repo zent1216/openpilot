@@ -40,7 +40,7 @@ SECTION_OF: dict[str, str] = {
   "lane_change_mode": "조향", "curve_slowdown": "조향", "turn_yield_kph": "조향", "close_lead_center": "조향",
   "navi_slowdown": "내비", "nmirror": "내비", "navi_margin": "내비",
   "op_dm_alerts": "감시",
-  "cruise_learn": "학습", "curve_learn": "학습",
+  "cruise_learn": "학습", "shadow_log": "학습", "curve_learn": "학습",
   "curve_steer": "보정", "steer_timing": "보정", "speed_cal": "보정", "lane_center": "보정",
 }
 
