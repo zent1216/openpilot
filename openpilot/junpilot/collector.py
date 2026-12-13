@@ -1,5 +1,6 @@
 """차량 메시지를 읽어 주행 기록기에 넣고, 휴대폰 앱으로 실시간 이벤트를 보낸다 (관리 페이지 서버의 스레드)."""
 import json
+import math
 import os
 import queue
 import threading
@@ -7,7 +8,7 @@ import logging
 import time
 
 from openpilot.junpilot import store
-from openpilot.junpilot.driving_scene import scene_json
+from openpilot.junpilot.driving_scene import fresh, scene_json
 from openpilot.junpilot.tracker import DriveTracker, Snapshot
 from openpilot.junpilot.traffic import GREEN, NONE, RED, TrafficLight
 
@@ -108,6 +109,19 @@ def state_json(s: Snapshot) -> dict:
           "traffic": 0, "bsm_l": s.bsm_l, "bsm_r": s.bsm_r, "blinker_l": s.blinker_l, "blinker_r": s.blinker_r}
 
 
+def display_inputs(sm, now: float) -> dict:
+  if not fresh(sm, "carState", now):
+    return {}
+  cs = sm["carState"]
+  result = {"display_brake": bool(cs.brakePressed), "display_gas_on": bool(cs.gasPressed)}
+  angle = getattr(cs, "steeringAngleDeg", None)
+  if angle is not None and math.isfinite(angle) and abs(angle) <= 1080:
+    result["display_angle"] = round(angle, 1)
+  gas = getattr(cs, "gas", None)
+  if gas is not None and math.isfinite(gas) and 0 <= gas <= 1 and (gas > 0 or not cs.gasPressed):
+    result["display_gas_pct"] = round(gas * 100)
+  return result
+
 PARKED_FILE = "/dev/shm/junpilot_parked"  # 매니저가 보고 P단 정차 중에도 업데이트 프로그램을 돌림
 
 
@@ -192,7 +206,8 @@ class Collector:
       self.tracker.checkpoint()
     if snap.t - self._last_state_t >= STATE_INTERVAL:
       self._last_state_t = snap.t
-      self.last_state = dict(state_json(snap), traffic=self.traffic.state, scene=scene_json(sm, snap.t))
+      self.last_state = dict(state_json(snap), **display_inputs(sm, snap.t),
+                             traffic=self.traffic.state, scene=scene_json(sm, snap.t))
       self.bc.publish("state", self.last_state)
 
   def _update_traffic(self, sm, snap):
