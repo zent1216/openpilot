@@ -25,6 +25,15 @@ def main(argv):
       print("대기:", r["id"], r.get("reason"))
   elif cmd in ("approve", "reject"):
     print(getattr(approval, cmd)(argv[1]))
+  elif cmd == "tokens":
+    import os
+
+    from .http import tokens
+    host = argv[1] if len(argv) > 1 else "https://<NAS 주소>"
+    t = tokens(os.environ["NAS_SECRET"])
+    print(f"콤마4 업로드(ingest) : {host}/ingest/{t['ingest']}")
+    print(f"프로필 받기(read)    : {host}/profile/{t['read']}")
+    print(f"앱 승인(admin)       : {host}/admin/{t['admin']}")
   elif cmd == "rollback":
     print(approval.rollback())
   else:

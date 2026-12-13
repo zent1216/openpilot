@@ -60,5 +60,23 @@ def run(command: str, timeout: int = 120) -> str:
   return f"exit {r.returncode}\n{out}"
 
 
+@mcp.tool()
+def restart() -> str:
+  """서버를 다시 시작한다 (도커가 자동으로 다시 띄움). 코드를 새로 받은 뒤에 쓴다."""
+  import threading
+  threading.Timer(1.0, lambda: os._exit(0)).start()
+  return "1초 뒤 다시 시작해요"
+
+
+# 학습 서비스(쉐도잉 수신·프로필·승인) — /work/src/nas 에 받아 둔 코드를 쓴다. 없으면 건너뜀
+try:
+  import sys
+  sys.path.insert(0, str(ROOT / "src" / "nas"))
+  os.environ.setdefault("LEARN_DIR", str(ROOT / "learn"))
+  from learn import http as learn_http
+  learn_http.register(mcp, SECRET)
+except Exception as _e:  # noqa: BLE001
+  print("학습 서비스를 못 켰어요:", _e)
+
 if __name__ == "__main__":
   mcp.run(transport="streamable-http")
