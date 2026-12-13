@@ -8,7 +8,7 @@ def test_writes_header_and_rows(tmp_path, monkeypatch):
   monkeypatch.setenv("JUNPILOT_DIR", str(tmp_path))
   sl = ShadowLog(lambda: "000000c5--8cd1d69d22")
   for i in range(30):
-    sl.update(i * 0.05, {"v": 20.0 + i, "lat": 1, "lead": 1, "d_rel": 30.5})
+    sl.update(i * 0.05, {"v": 20.0 + i, "lat": 1, "lat_deg": 37.5012345, "lead": 1, "d_rel": 30.5})
   sl.flush()
   lines = (tmp_path / "shadow" / "000000c5--8cd1d69d22.jsonl").read_text().splitlines()
   head = json.loads(lines[0])
@@ -16,6 +16,7 @@ def test_writes_header_and_rows(tmp_path, monkeypatch):
   rows = [json.loads(x) for x in lines[1:]]
   assert 13 <= len(rows) <= 16  # 0.1초 간격으로만 남김
   assert all(len(r) == len(FIELDS) for r in rows)
+  assert rows[0][FIELDS.index("lat_deg")] == 37.501235
   assert rows[0][FIELDS.index("lat")] == 1 and rows[0][FIELDS.index("d_rel")] == 30.5
 
 

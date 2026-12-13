@@ -140,6 +140,16 @@ class Controls:
       lead = self.sm['radarState'].leadOne if self.sm.valid['radarState'] else None
       present = bool(lead is not None and lead.present)
       lines = model_v2.laneLines
+      # 위치: 제어 루프에 영향이 없도록 따로 구독하고, 1초에 한 번만 읽음
+      if not hasattr(self, "_jp_gps_sm"):
+        self._jp_gps_sm = messaging.SubMaster(['gpsLocationExternal'])
+        self._jp_gps = (0.0, 0.0, 0.0)
+        self._jp_gps_t = 0.0
+      if time.monotonic() - self._jp_gps_t >= 1.0:
+        self._jp_gps_t = time.monotonic()
+        self._jp_gps_sm.update(0)
+        g = self._jp_gps_sm['gpsLocationExternal']
+        self._jp_gps = (float(g.latitude), float(g.longitude), float(g.bearingDeg)) if self._jp_gps_sm.valid['gpsLocationExternal'] and g.hasFix else (0.0, 0.0, 0.0)
       self._jp_sh.update(time.monotonic(), {
         "v": float(CS.vEgo), "a": float(CS.aEgo), "steer_deg": float(CS.steeringAngleDeg), "curv": float(self.curvature),
         "curv_model": float(model_v2.action.desiredCurvature), "a_model": float(model_v2.action.desiredAcceleration),
@@ -150,7 +160,8 @@ class Controls:
         "lead": int(present), "d_rel": float(lead.dRel) if present else 0.0, "v_rel": float(lead.vRel) if present else 0.0,
         "lane_l": float(lines[1].y[0]) if len(lines) > 2 and len(lines[1].y) else 0.0,
         "lane_r": float(lines[2].y[0]) if len(lines) > 2 and len(lines[2].y) else 0.0,
-        "steer_pressed": int(CS.steeringPressed), "gap": int(getattr(CS, "junpilotCruiseGap", 0) or 0)})
+        "steer_pressed": int(CS.steeringPressed), "gap": int(getattr(CS, "junpilotCruiseGap", 0) or 0),
+        "lat_deg": self._jp_gps[0], "lon_deg": self._jp_gps[1], "bearing": self._jp_gps[2]})
     except Exception:
       pass
 

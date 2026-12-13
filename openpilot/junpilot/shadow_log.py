@@ -2,6 +2,7 @@
 
 운전하는 동안 '모델이 하려던 조향·가감속'과 '내가 실제로 한 조작'을 1초에 10번 가볍게 한 줄씩 남긴다.
 NAS 분석기가 이 기록으로 내 운전 습관(커브 조향, 감속 곡선, 앞차 간격, 차선 위치)을 뽑는다.
+- 위치(위도·경도·방향)도 같이 남겨서, 자주 다니는 길의 커브를 장소별로 배울 수 있게 한다 (내 NAS·드라이브 안에서만 쓰임).
 - 한 줄 = 숫자 배열 하나 (필드 이름은 맨 위 한 줄). 80분 주행에 5MB 안팎.
 - 주행 기록(route) 하나당 파일 하나: <data_dir>/shadow/<route>.jsonl. 용량이 넘으면 오래된 것부터 지움.
 - 기록 중 오류가 나도 주행에는 영향 없음 (호출하는 쪽에서 예외를 삼킴).
@@ -13,7 +14,7 @@ import time
 from openpilot.junpilot import store
 
 FIELDS = ["t", "v", "a", "steer_deg", "curv", "curv_model", "a_model", "k_ahead", "drv_tq", "brake", "gas",
-          "blinker", "lat", "long", "cruise", "set_kph", "lead", "d_rel", "v_rel", "lane_l", "lane_r", "steer_pressed", "gap"]
+          "blinker", "lat", "long", "cruise", "set_kph", "lead", "d_rel", "v_rel", "lane_l", "lane_r", "steer_pressed", "gap", "lat_deg", "lon_deg", "bearing"]
 PERIOD = 0.1            # 초
 FLUSH_EVERY = 10.0      # 초
 MAX_TOTAL = 200 * 1024 * 1024  # 보관 상한
@@ -61,7 +62,7 @@ class ShadowLog:
     if route != self.route:
       self.flush()
       self.route = route
-    row = [self._r(time.time(), 2)] + [self._r(s.get(k, 0.0), 5) if isinstance(s.get(k, 0.0), float) else int(s.get(k, 0)) for k in FIELDS[1:]]
+    row = [self._r(time.time(), 2)] + [self._r(s.get(k, 0.0), 6 if k in ("lat_deg", "lon_deg") else 5) if isinstance(s.get(k, 0.0), float) else int(s.get(k, 0)) for k in FIELDS[1:]]
     self.buf.append(json.dumps(row, separators=(",", ":")))
     if now - self.last_flush >= FLUSH_EVERY:
       self.flush()
