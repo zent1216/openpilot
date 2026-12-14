@@ -27,6 +27,10 @@ CATEGORY_NAMES = [c[0] for c in CATEGORIES]
 # '고급 설정' 타일 안으로 들어가는 묶음 (주행·기본만 바로 보임)
 ADVANCED = [n for n in ("크루즈", "롱컨", "조향", "내비", "감시", "학습", "보정")]
 
+# 화면에서 숨기는 설정: 순정 크루즈로 달릴 때만 쓰는 값. 오파가 가속·제동을 직접 하는 롱컨에서는 의미가 없다.
+# 값과 동작은 그대로 두고 설정 화면(관리 페이지·앱)에만 안 보인다.
+HIDDEN = {"follow_gap", "auto_gap"}
+
 SECTION_OF: dict[str, str] = {
   "cruise_style": "주행", "long_gap": "주행", "auto_slow": "주행", "lane_offset": "주행", "style_learn": "주행",
   # 순정(오픈파일럿) 설정

@@ -20,7 +20,7 @@ from urllib.parse import urlparse, unquote, parse_qs
 from openpilot.junpilot import store, drive, gdrive, tracker, discovery
 from openpilot.junpilot.collector import Broadcaster, drives_dir
 from openpilot.junpilot.device import OFFICIAL_SETTINGS
-from openpilot.junpilot.setting_sections import categories_payload, section_of
+from openpilot.junpilot.setting_sections import HIDDEN, categories_payload, section_of
 from openpilot.junpilot.setting_help import help_for
 
 PORT = int(os.getenv("JUNPILOT_PORT", "8082"))
@@ -163,7 +163,7 @@ class App:
       official[k] = dict(spec, value=self.dev.get_param(k), help=help_for(k), section=section_of(k))
     jun = store.get_settings()
     # onroad: 예전 앱 호환을 위해 '설정 잠김' 의미로 보냄
-    jsets = {k: dict(spec, value=jun[k], help=help_for(k)) for k, spec in store.JUNPILOT_SETTINGS.items()}
+    jsets = {k: dict(spec, value=jun[k], help=help_for(k)) for k, spec in store.JUNPILOT_SETTINGS.items() if k not in HIDDEN}
     try:  # 차로 위치 보정 칸에 최근 주행 상태(몇 cm 치우쳤는지)를 같이 보여 줌
       from openpilot.junpilot.lane_center import describe
       if "lane_offset" in jsets:

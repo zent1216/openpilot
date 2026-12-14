@@ -33,3 +33,9 @@ def test_main_group_has_only_simple_options():
   p = categories_payload()
   assert p[0]["name"] == "주행" and not p[0]["advanced"]
   assert all(c["advanced"] for c in p if c["name"] in ("크루즈", "롱컨", "조향", "내비", "감시", "학습", "보정"))
+
+
+def test_stock_cruise_gap_settings_hidden():
+  from openpilot.junpilot.setting_sections import HIDDEN
+  assert HIDDEN == {"follow_gap", "auto_gap"}
+  assert "차간거리" in __import__("openpilot.junpilot.store", fromlist=["x"]).JUNPILOT_SETTINGS["long_gap"]["label"]
