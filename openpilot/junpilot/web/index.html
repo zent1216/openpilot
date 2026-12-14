@@ -566,7 +566,9 @@ function catItems(name) {
 }
 function renderCats() {
   const cats = settings.sections || [];
-  const tile = c => `<button class="tile" onclick="openCat('${c.name}')"><span class="ic">${catIcon(c.name)}</span><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></button>`;
+  const tile = c => c.locked
+    ? `<button class="tile" disabled style="opacity:.45"><span class="ic">${catIcon(c.name)}</span><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></button>`
+    : `<button class="tile" onclick="openCat('${c.name}')"><span class="ic">${catIcon(c.name)}</span><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></button>`;
   const adv = cats.filter(c => c.advanced);
   $('#cat-tiles').innerHTML = cats.filter(c => !c.advanced).map(tile).join('') +
     (adv.length ? `<button class="tile" id="adv-tile" onclick="toggleAdv()"><span class="ic">${catIcon('기본')}</span><b>고급 설정</b><small>평소엔 안 건드려도 돼요</small></button>` : '') +

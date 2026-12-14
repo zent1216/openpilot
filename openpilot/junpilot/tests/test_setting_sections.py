@@ -35,7 +35,12 @@ def test_main_group_has_only_simple_options():
   assert all(c["advanced"] for c in p if c["name"] in ("크루즈", "롱컨", "조향", "내비", "감시", "학습", "보정"))
 
 
-def test_stock_cruise_gap_settings_hidden():
-  from openpilot.junpilot.setting_sections import HIDDEN
-  assert HIDDEN == {"follow_gap", "auto_gap"}
-  assert "롱컨 차간거리" in __import__("openpilot.junpilot.store", fromlist=["x"]).JUNPILOT_SETTINGS["long_gap"]["label"]
+def test_stock_cruise_tab_locks_with_longcon():
+  from openpilot.junpilot.setting_sections import categories_payload, section_of
+  assert section_of("follow_gap") == section_of("auto_gap") == "크루즈"
+  assert section_of("cruise_learn") == "학습"
+  assert section_of("cruise_auto") == "롱컨"
+  off = {c["name"]: c for c in categories_payload(False)}
+  on = {c["name"]: c for c in categories_payload(True)}
+  assert not off["크루즈"].get("locked") and on["크루즈"]["locked"]
+  assert not on["롱컨"].get("locked")
