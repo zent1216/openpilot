@@ -50,7 +50,7 @@ JUNPILOT_SETTINGS = {
   "lead_slowdown": {"type": "choice", "default": 2, "choices": ["끔", "1.0초", "1.2초", "1.5초"],
                     "label": "앞차에 붙으면 미리 감속", "ready": True},
   "cutin_slowdown": {"type": "bool", "default": True, "label": "옆 차 끼어들기 감속", "ready": True},
-  "cruise_learn": {"type": "bool", "default": True, "label": "스마트크루즈 자가 학습", "ready": True},
+  "cruise_learn": {"type": "bool", "default": True, "label": "순정 크루즈 자가 학습", "ready": True},
   "curve_learn": {"type": "bool", "default": True, "label": "커브 자가 학습", "ready": True},
   "close_lead_center": {"type": "bool", "default": True, "label": "앞차에 붙었을 때 차로 중앙 유지", "ready": True},
   "op_dm_alerts": {"type": "bool", "default": False, "label": "오파 운전자 모니터링 사용", "ready": True},
