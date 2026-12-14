@@ -610,6 +610,48 @@ function ago(ts) {
   const m = Math.round((Date.now() / 1000 - ts) / 60);
   return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`;
 }
+// 구글 드라이브: 구글 기기 로그인 (코드 + google.com/device)
+let gdTimer = null;
+async function loadGdrive() {
+  clearTimeout(gdTimer);
+  const d = await api('/api/gdrive');
+  const L = d.login || {};
+  let h;
+  if (!d.client) h = `<p><small>처음 한 번만 구글 클라우드에서 만든 클라이언트 값을 넣어 주세요. 콤마에만 저장돼요.</small></p>
+      <label class="k">클라이언트 ID</label><input id="gd-cid" autocomplete="off">
+      <label class="k">클라이언트 보안 비밀번호</label><input id="gd-sec" autocomplete="off">
+      <button class="b" style="margin-top:10px" onclick="gdSaveClient()">저장</button>`;
+  else if (d.connected) h = row('상태', '<span class="pill ok">연결됨</span>')
+      + '<p><small>주행기록에서 "드라이브로 보내기"를 누르면 내 구글 드라이브의 <b>준파일럿</b> 폴더에 올라가요.</small></p>'
+      + '<button class="b ghost" onclick="gdLogout()">연결 해제</button>';
+  else if (L.state === 'waiting') {
+    h = `<ol style="padding-left:18px;line-height:1.8">
+        <li>아래 <b>코드 복사</b>를 누르세요</li>
+        <li><b>구글 열기</b>를 누르고 로그인하세요</li>
+        <li>코드를 붙여넣고 <b>허용</b>을 누르세요</li></ol>
+      <div style="font-size:34px;font-weight:800;letter-spacing:4px;text-align:center;margin:10px 0">${esc(L.user_code)}</div>
+      <div class="grid2"><button class="b ghost" onclick="navigator.clipboard.writeText('${esc(L.user_code)}').then(() => note('코드를 복사했어요.', 'ok'))">코드 복사</button>
+      <button class="b" onclick="window.open('${esc(L.url)}', '_blank')">구글 열기</button></div>
+      <p><small>${Math.floor(L.expires_in / 60)}분 안에 해 주세요. 허용하면 이 화면이 저절로 '연결됨'으로 바뀌어요.</small></p>`;
+    gdTimer = setTimeout(() => { if (tab === 'link') loadGdrive().catch(() => {}); }, 3000);
+  } else {
+    h = (L.state === 'error' ? `<div class="msg err">${esc(L.error)}</div>` : '')
+      + '<p><small>구글 계정으로 로그인하면 주행기록을 내 드라이브에 바로 올릴 수 있어요. 준파일럿이 만든 파일만 접근해요.</small></p>'
+      + '<button class="b" onclick="gdLogin()">구글 로그인</button>';
+  }
+  $('#gd-box').innerHTML = h;
+}
+async function gdSaveClient() {
+  try {
+    await post('/api/gdrive/client', {client_id: $('#gd-cid').value, client_secret: $('#gd-sec').value});
+    note('저장했어요. 이제 구글 로그인을 눌러 주세요.', 'ok'); loadGdrive();
+  } catch {}
+}
+async function gdLogin() { try { await post('/api/gdrive/login'); loadGdrive(); } catch {} }
+async function gdLogout() {
+  if (!confirm('구글 드라이브 연결을 해제할까요?')) return;
+  try { await post('/api/gdrive/logout'); note('연결을 해제했어요.', 'ok'); loadGdrive(); } catch {}
+}
 async function loadNas() {
   const d = await api('/api/nas');
   const when = d.last_ok ? ago(d.last_ok) : '아직 없음';
