@@ -494,6 +494,11 @@ def make_handler(app: App):
         if path == "/api/style":
           from openpilot.junpilot import drive_style
           return self._send(200, drive_style.describe())
+        if path == "/api/netlog":
+          from openpilot.junpilot import net_watch
+          ent = net_watch.recent(300)
+          return self._send(200, {"summary": net_watch.summarize(ent), "events": [e for e in ent if e.get("ev") != "signal"][-40:],
+                                  "signal": [e for e in ent if e.get("ev") == "signal"][-10:]})
         if path == "/api/nas":
           from openpilot.junpilot import nas_sync
           return self._send(200, nas_sync.public_status())
@@ -730,6 +735,11 @@ def main():
     backfill.start(app)
   except Exception:
     _log_error("지난 주행 리포트")
+  try:
+    from openpilot.junpilot import net_watch
+    net_watch.start()
+  except Exception:
+    _log_error("와이파이 연결 기록")
   try:
     from openpilot.junpilot import nas_sync
     nas_sync.start()

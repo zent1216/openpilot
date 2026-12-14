@@ -219,6 +219,10 @@
       <h2>구글 드라이브 연결</h2>
       <div id="gd-box"><small>불러오는 중…</small></div>
     </div>
+    <div class="card"><h2>와이파이 연결 기록</h2>
+      <p><small>콤마4가 핫스팟에서 떨어진 때를 기록해 둬요. 끊긴 시각과 그때 신호 세기를 볼 수 있어요.</small></p>
+      <div id="net-box"><small>불러오는 중…</small></div>
+    </div>
     <div class="card"><h2>내 운전 학습 서버 (NAS)</h2>
       <p><small>쉐도잉 기록을 내 NAS로 보내요. NAS에서 만든 '업로드(ingest)' 주소를 한 번만 붙여 넣으면 돼요. 주행이 끝나고 2분 뒤에 알아서 보내요.</small></p>
       <div id="nas-box"><small>불러오는 중…</small></div>
@@ -319,7 +323,7 @@ function go(t) {
   if (t === 'routes') { loadRoutes(); loadJob(); routeTimer = setInterval(loadJob, 2000); }
   if (t === 'settings') { cat = null; loadSettings(); }
   if (t === 'ai') loadAi();
-  if (t === 'link') { loadGdrive(); loadNas(); }
+  if (t === 'link') { loadGdrive(); loadNas(); loadNet(); }
 }
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => { note(''); go(b.dataset.tab); });
 
@@ -653,6 +657,18 @@ async function gdLogin() { try { await post('/api/gdrive/login'); loadGdrive(); 
 async function gdLogout() {
   if (!confirm('구글 드라이브 연결을 해제할까요?')) return;
   try { await post('/api/gdrive/logout'); note('연결을 해제했어요.', 'ok'); loadGdrive(); } catch {}
+}
+async function loadNet() {
+  const d = await api('/api/netlog');
+  const s = d.summary;
+  const hm = t => new Date(t * 1000).toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  const rows = d.events.slice().reverse().map(e => {
+    const bad = e.oper && e.oper !== 'up';
+    const what = bad ? '끊김' : (e.gw_ok === false ? '연결은 됐는데 응답 없음' : '연결됨');
+    const sig = e.signal != null ? ` · 신호 ${e.signal}dBm` : (bad && e.prev_signal != null ? ` · 끊기기 전 신호 ${e.prev_signal}dBm` : '');
+    return `<div><small>${hm(e.t)} ${esc(what)}${esc(e.ssid ? ' · ' + e.ssid : '')}${esc(sig)}${e.freq ? ' · ' + (e.freq > 4000 ? '5GHz' : '2.4GHz') : ''}</small></div>`;
+  }).join('');
+  $('#net-box').innerHTML = `<p>끊긴 횟수 <b>${s.drops}</b>번${s.last_drop ? ' · 마지막 ' + hm(s.last_drop) : ''}${s.gw_fails ? ' · 응답 없음 ' + s.gw_fails + '번' : ''}</p>` + (rows || '<small>아직 기록이 없어요.</small>');
 }
 async function loadNas() {
   const d = await api('/api/nas');
