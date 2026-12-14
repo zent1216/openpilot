@@ -38,4 +38,4 @@ def test_main_group_has_only_simple_options():
 def test_stock_cruise_gap_settings_hidden():
   from openpilot.junpilot.setting_sections import HIDDEN
   assert HIDDEN == {"follow_gap", "auto_gap"}
-  assert "차간거리" in __import__("openpilot.junpilot.store", fromlist=["x"]).JUNPILOT_SETTINGS["long_gap"]["label"]
+  assert "롱컨 차간거리" in __import__("openpilot.junpilot.store", fromlist=["x"]).JUNPILOT_SETTINGS["long_gap"]["label"]
