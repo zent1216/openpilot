@@ -229,6 +229,41 @@ class Controls:
     except Exception:
       return 0.0
 
+  def jp_lane_learn(self, CS, model_v2, model_curv: float, lat_active: bool) -> float:
+    """차로 가운데 학습 보정 곡률 (설정에서 끄면 0). 입력이 이상하면 0."""
+    try:
+      self._jp_ll_n = getattr(self, "_jp_ll_n", 0) - 1
+      if self._jp_ll_n <= 0:
+        self._jp_ll_n = 100
+        from openpilot.junpilot import store
+        self._jp_ll_on = bool(store.get_settings().get("center_learn", True))
+        if not hasattr(self, "_jp_ll"):
+          from openpilot.junpilot.lane_learn import LaneLearn
+          self._jp_ll = LaneLearn(store.load("lane_learn.json", None))
+          self._jp_ll_save = 0
+        path = store._path("lane_learn.json.reset")
+        if os.path.exists(path):  # 관리 화면에서 초기화 요청
+          os.remove(path)
+          self._jp_ll.reset_bins()
+        self._jp_ll_save += 1
+        if self._jp_ll_save >= 60 and self._jp_ll.dirty:  # 1분마다 배운 값 저장 (다음 주행에도 씀)
+          self._jp_ll_save = 0
+          self._jp_ll.dirty = False
+          store.save("lane_learn.json", self._jp_ll.to_dict())
+      ll = getattr(self, "_jp_ll", None)
+      if ll is None:
+        return 0.0
+      lines, probs = model_v2.laneLines, model_v2.laneLineProbs
+      if len(lines) < 3 or len(probs) < 3 or len(lines[1].y) == 0 or len(lines[2].y) == 0 or not math.isfinite(model_curv):
+        return ll.update(DT_CTRL, CS.vEgo, False, self._jp_ll_on, 0.0, [], [], [], [], 0.0, 0.0, False, False, False)
+      lane_change = model_v2.meta.laneChangeState != LaneChangeState.off
+      return ll.update(DT_CTRL, CS.vEgo, lat_active, self._jp_ll_on, model_curv,
+                       list(lines[1].x), list(lines[1].y), list(lines[2].x), list(lines[2].y),
+                       float(probs[1]), float(probs[2]), bool(CS.leftBlinker or CS.rightBlinker), lane_change,
+                       bool(CS.steeringPressed))
+    except Exception:
+      return 0.0
+
   def jp_steer_stock(self) -> bool:
     """순정 조향(준파일럿 조향 보정 모두 끔). 1초에 한 번만 설정을 읽고, 못 읽으면 순정으로 둔다."""
     self._jp_stock_n = getattr(self, "_jp_stock_n", 0) - 1
@@ -358,6 +393,8 @@ class Controls:
           self._jp_center.reset()
         if hasattr(self, "_jp_lane"):
           self._jp_lane.reset()
+      # 차로 가운데 학습 (12/15): 상황별로 가운데에서 벗어나는 만큼 배워서 되돌림. 순정 조향과 상관없이 동작
+      new_desired_curvature += self.jp_lane_learn(CS, model_v2, model_curv, bool(CC.latActive))
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_smooth = LAT_SMOOTH_SECONDS_ANGLE if self.CP.steerControlType == car.CarParams.SteerControlType.angle else LAT_SMOOTH_SECONDS
     lat_delay = self.sm["lateralDelay"].lateralDelay + lat_smooth

@@ -5,7 +5,7 @@
 
 # (이름, 타일 제목, 타일에 보이는 한 줄 설명, 안쪽 화면 맨 위 안내)
 CATEGORIES: list[tuple[str, str, str, str]] = [
-  ("주행", "주행", "성향 · 차간거리 · 자동 감속 · 순정 조향",
+  ("주행", "주행", "성향 · 차간거리 · 자동 감속 · 차로 가운데",
    "자주 쓰는 것만 모았어요. 나머지는 '고급 설정'에 있고, 평소엔 안 건드려도 돼요. "
    "직접 운전할 때 내 습관(커브 속도·차간거리·출발 가속)을 자동으로 배워서 맞춰 줘요."),
   ("기본", "기본", "오파 사용 · 단위 · 언어", ""),
@@ -27,7 +27,7 @@ CATEGORY_NAMES = [c[0] for c in CATEGORIES]
 ADVANCED = [n for n in ("크루즈", "롱컨", "조향", "내비", "감시", "학습", "보정")]
 
 SECTION_OF: dict[str, str] = {
-  "cruise_style": "주행", "long_gap": "주행", "auto_slow": "주행", "steer_stock": "주행", "style_learn": "주행",
+  "cruise_style": "주행", "long_gap": "주행", "auto_slow": "주행", "center_learn": "주행", "style_learn": "주행", "steer_stock": "보정",
   # 순정(오픈파일럿) 설정
   "OpenpilotEnabledToggle": "기본", "IsLdwEnabled": "기본", "IsMetric": "기본",
   "DisengageOnAccelerator": "기본", "LanguageSetting": "기본",

@@ -170,6 +170,12 @@ class App:
         jsets["lane_offset"]["status"] = describe(store.load("lane_center.json", None), bool(jun.get("lane_center", True)))
     except Exception:
       pass
+    try:  # 차로 가운데 학습: 상황별로 얼마나 배웠는지 한 줄
+      from openpilot.junpilot import lane_learn
+      if "center_learn" in jsets:
+        jsets["center_learn"]["status"] = lane_learn.describe(store.load("lane_learn.json", None), bool(jun.get("center_learn", True)))
+    except Exception:
+      pass
     return {"onroad": self.settings_locked(), "driving": self.dev.is_onroad(), "official": official,
             "junpilot": jsets, "sections": categories_payload(bool(official.get("AlphaLongitudinalEnabled", {}).get("value")))}
 

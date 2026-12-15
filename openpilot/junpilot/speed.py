@@ -198,8 +198,11 @@ class SpeedPlanner:
         max_lat = learned_lat - style_bias_zero(style)  # 내가 직접 낸 횡가속도를 기준으로 (성향 보정은 아래서 더해짐)
     if max_lat is not None and model is not None:
       adj = self.learner.curve_lat_adj(k_max) if self.learner is not None else 0.0
+      # 학습값은 감속을 더 일찍(부드럽게) 만드는 쪽으로만 쓴다. 설정한 '커브 감속' 단계보다 느슨해지지 않음
+      # (12/15: 직접 운전 때 커브 최대 횡가속도를 기준으로 삼아 2.8까지 올라가 커브 감속이 거의 안 걸리던 문제)
+      ceiling = CURVE_LAT[s["curve_slowdown"]] + style["lat_bias"]
       lim_curve = curve_limit(CS.vEgo, list(model.velocity.x), list(model.orientationRate.z), list(model.position.x),
-                              min(max(max_lat + style["lat_bias"] + adj, 1.0), MAX_CURVE_LAT), style["decel"])
+                              min(max(max_lat + style["lat_bias"] + adj, 1.0), ceiling, MAX_CURVE_LAT), style["decel"])
 
     # 단속카메라·구간단속: 차량 순정 내비가 알려준 제한속도 (+여유)
     # 차량 순정 내비가 없으면 엔미러(휴대폰 TMAP)가 보낸 정보를 쓴다

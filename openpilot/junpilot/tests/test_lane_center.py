@@ -102,4 +102,5 @@ def test_steer_stock_default_on():
   # 12/15: 커브 안쪽·직진 오른쪽 쏠림 신고 → 기본은 순정 조향(준파일럿 조향 보정 모두 끔)
   from openpilot.junpilot.store import JUNPILOT_SETTINGS
   assert JUNPILOT_SETTINGS["steer_stock"]["default"] is True
-  assert JUNPILOT_SETTINGS["steer_stock"]["section"] == "주행"
+  assert JUNPILOT_SETTINGS["steer_stock"]["section"] == "보정"
+  assert JUNPILOT_SETTINGS["center_learn"]["default"] is True and JUNPILOT_SETTINGS["center_learn"]["section"] == "주행"

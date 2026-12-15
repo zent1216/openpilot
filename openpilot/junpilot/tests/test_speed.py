@@ -278,3 +278,21 @@ def test_reason_reported(planner):
   c.junpilotNaviLimit = 80 * KPH
   step(p, clk, c, model(100 * KPH))
   assert p.reason == speed.REASON_CAMERA
+
+
+def test_learned_lat_never_loosens_curve_slowdown(planner, monkeypatch):
+  # 12/15: 직접 운전 때 배운 커브 횡가속도(최대 2.8)가 설정 단계(2.2)보다 느슨하게 만들어 커브 감속이 약해지던 문제
+  p, clk = planner
+  step(p, clk, cs(100), model(100 * KPH))
+  base = step(p, clk, cs(100), model(100 * KPH, radius=150), secs=0.05)
+  p2 = speed.SpeedPlanner(clock=clk)
+  monkeypatch.setattr(p2, "_learned_lat", lambda now: 2.8)
+  step(p2, clk, cs(100), model(100 * KPH))
+  learned = step(p2, clk, cs(100), model(100 * KPH, radius=150), secs=0.05)
+  assert learned <= base + 0.01
+  # 더 부드러운 학습값(1.6)은 그대로 써서 더 일찍 줄임
+  p3 = speed.SpeedPlanner(clock=clk)
+  monkeypatch.setattr(p3, "_learned_lat", lambda now: 1.6)
+  step(p3, clk, cs(100), model(100 * KPH))
+  soft = step(p3, clk, cs(100), model(100 * KPH, radius=150), secs=0.05)
+  assert soft < base - 0.5

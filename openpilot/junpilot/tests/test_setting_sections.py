@@ -24,12 +24,12 @@ def test_payload_shape():
 
 def test_calibration_group_contents():
   cal = {k for k in JUNPILOT_SETTINGS if section_of(k) == "보정"}
-  assert cal == {"curve_steer", "steer_timing", "speed_cal", "lane_center", "lane_offset"}
+  assert cal == {"curve_steer", "steer_timing", "speed_cal", "lane_center", "lane_offset", "steer_stock"}
 
 
 def test_main_group_has_only_simple_options():
   main = {k for k in JUNPILOT_SETTINGS if section_of(k) == "주행"}
-  assert main == {"cruise_style", "long_gap", "auto_slow", "steer_stock", "style_learn"}
+  assert main == {"cruise_style", "long_gap", "auto_slow", "center_learn", "style_learn"}
   p = categories_payload()
   assert p[0]["name"] == "주행" and not p[0]["advanced"]
   assert all(c["advanced"] for c in p if c["name"] in ("크루즈", "롱컨", "조향", "내비", "감시", "학습", "보정"))
