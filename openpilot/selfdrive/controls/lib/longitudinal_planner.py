@@ -77,7 +77,8 @@ class LongitudinalPlanner:
     # 준파일럿 롱컨: 커브·단속·끼어들기 감속 목표(controlsd 계산)를 크루즈 속도 상한으로
     jp_target = float(getattr(sm['carControl'].cruiseControl, "junpilotTargetSpeed", 0.0))
     if jp_target > 0:
-      v_cruise = min(v_cruise, jp_target)
+      # 준파일럿 목표도 계기판 숫자 → 실제 속도로
+      v_cruise = min(v_cruise, jp_target / (self._jp_cluster_ratio() if self.CP.openpilotLongitudinalControl else 1.0))
     if sm['controlsState'].forceDecel:
       v_cruise = 0.0
 

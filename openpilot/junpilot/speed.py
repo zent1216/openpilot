@@ -226,14 +226,18 @@ class SpeedPlanner:
       self.camera_override = None
     self.camera_navi = round(navi * 3.6)
     # 롱컨: 운전자 설정속도·단속 제한속도는 계기판 숫자다. PV5 계기판은 실제 속도보다 약 3~5% 높게 보여서
-    # 실제 속도로 바꿔 쓴다 (12/15: 설정 100인데 계기판 105로 달리고, 구간단속에서 순정이 계기판 100에서 끊어
+    # 롱컨 계획기에서 실제 속도로 바꿔 쓴다 (12/15: 설정 100인데 계기판 105로 달리고, 구간단속에서 순정이 계기판 100에서 끊어
     # 93~99km/h로 출렁이던 문제). 단속 구간은 계기판 기준 NAVI_SAFE만큼 더 낮춰 순정 제한과 다투지 않게 한다
+    # 이 계획기는 계기판 숫자로 계산한다(보조 화면·앱의 '→ 목표'가 설정속도와 같은 기준이 되게).
+    # 실제 속도로 바꾸는 건 롱컨 계획기(longitudinal_planner)에서 한다. 커브 한계만 실제 속도라 계기판 숫자로 바꾼다
     cal = cluster_ratio(s) if self.op_long else 1.0
-    set_cap = self.driver_set / cal
+    set_cap = self.driver_set
+    if math.isfinite(lim_curve):
+      lim_curve *= cal
     if s.get("navi_slowdown", True) and s.get("auto_slow", True) and navi > 0 and self.camera_override is None:
       learned_margin = self.learner.margin_adj() if self.learner is not None else 0.0
       safe = NAVI_SAFE if self.op_long else 0.0
-      self.camera_limit = (navi - safe * KPH) / cal + (s.get("navi_margin", 0) + learned_margin) * KPH
+      self.camera_limit = navi - safe * KPH + (s.get("navi_margin", 0) + learned_margin) * KPH
 
     lim_lead = self._lead_limit(CS, s)
     lim_cutin = self._cutin_limit(CS, s)

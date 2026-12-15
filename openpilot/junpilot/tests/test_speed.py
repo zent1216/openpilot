@@ -308,9 +308,9 @@ def test_op_long_uses_cluster_speed(planner):
   c = cs(100)
   c.vCruise = 100
   t = step(p, clk, c, model(97 * KPH))
-  assert t * 3.6 == pytest.approx(100 / base, abs=0.3)  # 설정 100 = 계기판 100
+  assert t * 3.6 == pytest.approx(100, abs=0.3)  # 계기판 숫자로 계산 (실제 속도 변환은 롱컨 계획기에서)
   c.junpilotNaviLimit = 100 * KPH
   c.junpilotNaviKind = 2
   t = step(p, clk, c, model(97 * KPH))
-  assert t * 3.6 == pytest.approx((100 - speed.NAVI_SAFE) / base, abs=0.3)
-  assert t * 3.6 * base < 100  # 계기판으로는 100 아래 → 순정 구간단속 제한과 다투지 않음
+  assert t * 3.6 == pytest.approx(100 - speed.NAVI_SAFE, abs=0.3)  # 보조 화면에는 '→ 98'
+  assert (t / base) * 3.6 < 100 / base  # 계획기가 실제 속도로 바꾸면 계기판으로 100 아래
