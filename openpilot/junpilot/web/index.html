@@ -448,7 +448,7 @@ async function loadStatus() {
     : row('차종', esc(c.fingerprint)) + row('인식 방식', esc(c.fingerprintSource)) + row('차대번호', esc(c.vin))
       + `<details style="margin-top:8px"><summary class="k">펌웨어 값 (${c.fw.length}개)</summary><div class="fw">${c.fw.map(f => esc(`${f.ecu} 0x${f.address.toString(16)}${f.subAddress?'/'+f.subAddress:''}  ${f.version}`)).join('\n')}</div></details>`;
   fetch('/api/app/version').then(r => r.json()).then(v => { $('#app-dl').textContent = v.versionCode ? `휴대폰 앱 내려받기 (1.0.${v.versionCode})` : '휴대폰 앱 내려받기'; }).catch(() => {});
-  const st = {idle: '대기 중', 'checking...': '확인하는 중…', 'downloading...': '받는 중…', 'finalizing update...': '설치 준비 중…'}[d.UpdaterState] || d.UpdaterState || '-';
+  const st = {idle: '대기 중', 'checking...': '확인하는 중…', 'downloading...': '1/2 새 버전 받는 중…', 'finalizing update...': '2/2 바꿀 준비 중… (거의 다 됐어요)'}[d.UpdaterState] || d.UpdaterState || '-';
   // 지금 할 일만 파란색: 새 버전이 있으면 '업데이트 받기', 다 받았으면 '재부팅'
   const busy = /checking|downloading|finalizing/.test(d.UpdaterState || '');
   // 받는 중이면 상태 탭을 보는 동안 3초마다 진행률 갱신
@@ -458,15 +458,15 @@ async function loadStatus() {
   $('#upd-dl').classList.toggle('ghost', !canDl);
   const prog = /downloading|finalizing/.test(d.UpdaterState || '') ? s.update_progress : null;
   $('#upd-dl').textContent = /downloading|finalizing/.test(d.UpdaterState || '')
-    ? `업데이트 받는 중… ${prog ? Math.floor(prog.pct) + '%' : ''}` : '업데이트 받기';
+    ? (/finalizing/.test(d.UpdaterState) ? '바꿀 준비 중…' : `업데이트 받는 중… ${prog ? Math.floor(prog.pct) + '%' : ''}`) : '업데이트 받기';
   $('#upd-reboot').classList.toggle('ghost', !d.UpdateAvailable);
   $('#st-upd').innerHTML = row('상태', esc(st) + (prog ? ` <b>${Math.floor(prog.pct)}%</b>` : ''))
     + (prog ? `<div class="bar" style="margin:6px 0 10px"><i style="width:${prog.pct}%"></i></div><small>${esc(prog.stage)}</small>` : '') + row('현재', esc(d.UpdaterCurrentDescription || '-'))
     + (d.UpdaterFetchAvailable && !d.UpdateAvailable ? row('새 버전', '<span class="pill">받을 수 있어요 → 업데이트 받기</span>') : '')
-    + ((d.NewCommits || []).length ? `<div style="margin:8px 0"><small style="color:var(--dim)">새 버전에 들어 있는 것 (${d.NewCommits.length}개, 최신 먼저)</small>`
-        + d.NewCommits.map(c => `<div style="margin-top:6px"><small style="color:var(--dim)">${esc(c.date)} · ${esc(c.sha)}</small><br>${esc(c.msg)}</div>`).join('') + '</div>'
+    + ((d.NewCommits || []).length ? `<div style="margin:8px 0"><small style="color:var(--dim)">새 버전 · ${esc(d.NewCommits[0].date)} · ${esc(d.NewCommits[0].sha)}${d.NewCommits.length > 1 ? ` (외 ${d.NewCommits.length - 1}개)` : ''}</small>`
+        + `<div style="margin-top:4px">${esc(d.NewCommits[0].msg)}</div></div>`
       : (d.UpdaterFetchAvailable || d.UpdateAvailable ? '' : row('새 버전', '<small>지금이 최신이에요</small>')))
-    + (d.UpdateAvailable ? row('새 버전', `<span class="pill ok">받기 완료 · 재부팅하면 적용돼요</span><br><small>${esc(d.UpdaterNewDescription)}</small>`) : '')
+    + (d.UpdateAvailable ? row('새 버전', `<span class="pill ok">다 받았어요 · 재부팅하면 새 버전으로 바뀌어요</span><br><small>${esc(d.UpdaterNewDescription)}</small>`) : '')
     + (Number(d.UpdateFailedCount) > 0 ? row('실패', `<span class="pill bad">${esc(d.UpdateFailedCount)}회 · 인터넷 연결을 확인해 주세요</span>`) : '');
 }
 
