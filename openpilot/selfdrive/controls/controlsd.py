@@ -229,6 +229,18 @@ class Controls:
     except Exception:
       return 0.0
 
+  def jp_steer_stock(self) -> bool:
+    """순정 조향(준파일럿 조향 보정 모두 끔). 1초에 한 번만 설정을 읽고, 못 읽으면 순정으로 둔다."""
+    self._jp_stock_n = getattr(self, "_jp_stock_n", 0) - 1
+    if self._jp_stock_n <= 0:
+      self._jp_stock_n = 100
+      try:
+        from openpilot.junpilot.store import get_settings
+        self._jp_stock = bool(get_settings().get("steer_stock", True))
+      except Exception:
+        self._jp_stock = True
+    return getattr(self, "_jp_stock", True)
+
   def jp_steer_scale(self) -> float:
     from openpilot.junpilot.store import steer_tuning
     scale, off, n = self._jp_steer
@@ -319,7 +331,14 @@ class Controls:
       if learn is not None:
         learn.update(time.monotonic(), CS.vEgo, model_curv, self.curvature, CC.latActive, CS.steeringPressed,
                      CS.leftBlinker or CS.rightBlinker)
-      if CC.latActive:
+      stock = self.jp_steer_stock()
+      if CC.latActive and stock:
+        # 순정 조향: 모델 곡률을 그대로 씀 (커브 배율·미리 꺾기·앞차 근접·차로 가운데 보정 모두 끔)
+        if hasattr(self, "_jp_center"):
+          self._jp_center.reset()
+        if hasattr(self, "_jp_lane"):
+          self._jp_lane.reset()
+      elif CC.latActive:
         new_desired_curvature *= self.jp_steer_scale() * (learn.scale(model_curv, CS.vEgo) if learn is not None else 1.0)
         # 배운 타이밍만큼 모델 경로를 미리 따라간다(커브 진입·탈출을 운전자처럼 조금 일찍). 최대 0.3초.
         tau = learn.lead_seconds() if learn is not None else 0.0

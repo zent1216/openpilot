@@ -10,3 +10,12 @@ def test_called_functions_are_defined():
   defs = set(re.findall(r"function\s+(\w+)", h)) | set(re.findall(r"(?:const|let|var)\s+(\w+)\s*=", h))
   calls = set(re.findall(r"(?<![.\w])((?:load|gd|nas)[A-Z]\w*)\(", h))
   assert not sorted(c for c in calls if c not in defs)
+
+
+def test_drive_upload_visible_without_dev_mode():
+  # 12/15: 개발자 모드가 꺼지면 드라이브 보내기·원본 로그가 사라져 '파일 받기'만 남던 문제
+  html = open(HTML, encoding="utf-8").read()
+  for marker in ('id="job-card"', 'send-b', '<h2>드라이브로 보낼 것</h2>', '<h2>구글 드라이브 연결</h2>'):
+    i = html.index(marker)
+    tag = html[html.rfind('<', 0, i):html.index('>', i)]
+    assert 'dev-only' not in tag, marker

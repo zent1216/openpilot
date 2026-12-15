@@ -92,7 +92,14 @@ def test_settings_have_calibration_section():
   from openpilot.junpilot.setting_help import help_for
   for k in ("lane_center", "curve_steer", "steer_timing", "speed_cal"):
     assert JUNPILOT_SETTINGS[k]["section"] == "보정"
-  assert JUNPILOT_SETTINGS["lane_offset"]["section"] == "주행"
+  assert JUNPILOT_SETTINGS["lane_offset"]["section"] == "보정"
   for k in ("lane_center", "lane_offset", "curve_steer", "steer_timing", "speed_cal"):
     assert help_for(k)
   assert validate_setting("lane_offset", -15) == -15
+
+
+def test_steer_stock_default_on():
+  # 12/15: 커브 안쪽·직진 오른쪽 쏠림 신고 → 기본은 순정 조향(준파일럿 조향 보정 모두 끔)
+  from openpilot.junpilot.store import JUNPILOT_SETTINGS
+  assert JUNPILOT_SETTINGS["steer_stock"]["default"] is True
+  assert JUNPILOT_SETTINGS["steer_stock"]["section"] == "주행"

@@ -37,6 +37,9 @@ JUNPILOT_SETTINGS = {
                        "choices": ["사용 안 함", "수동 (핸들을 밀어서 변경)", "깜빡이 1초 후", "깜빡이 2초 후", "깜빡이 3초 후"],
                        "label": "차선 변경", "ready": True},
   "curve_slowdown": {"type": "int", "default": 2, "min": 0, "max": 3, "label": "커브 감속 (0=끔, 3=많이)", "ready": True},
+  # 순정 조향: 켜 두면 아래 조향 보정(커브 조향 양·시점, 커브 자가 학습 배율·미리 꺾기, 앞차 근접 중앙 유지,
+  # 차로 가운데 맞추기·위치 보정)을 모두 끄고 모델 조향을 그대로 쓴다 (12/15 커브 안쪽·직진 오른쪽 쏠림 신고)
+  "steer_stock": {"type": "bool", "default": True, "label": "순정 조향 (준파일럿 조향 보정 모두 끄기)", "ready": True},
   # 조향 튜닝: 커브에서 안쪽으로 붙으면 조향 양을 낮추거나 시점을 늦춤
   "curve_steer": {"type": "int", "default": 100, "min": 85, "max": 110,
                   "label": "커브 조향 양 (%) · 안쪽으로 붙으면 낮추기", "ready": True},

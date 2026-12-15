@@ -158,11 +158,11 @@
 
   <!-- 주행기록 -->
   <section id="tab-routes" class="hidden">
-    <div class="card dev-only" id="job-card">
+    <div class="card" id="job-card">
       <h2>전송 상태</h2>
       <div id="job"><small>진행 중인 전송이 없어요</small></div>
     </div>
-    <div class="card dev-only">
+    <div class="card">
       <h2>드라이브로 보낼 것</h2>
       <label class="t">함께 보낼 것</label>
       <div class="grid2">
@@ -215,7 +215,7 @@
 
   <!-- 연결 -->
   <section id="tab-link" class="hidden">
-    <div class="card dev-only">
+    <div class="card">
       <h2>구글 드라이브 연결</h2>
       <div id="gd-box"><small>불러오는 중…</small></div>
     </div>
@@ -327,7 +327,7 @@ function go(t) {
 }
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => { note(''); go(b.dataset.tab); });
 
-// 개발자 모드: 상태 탭의 버전을 7번 누르면 켜고 끔. 켜면 드라이브 전송·원본 로그 같은 개발용 기능이 보임
+// 개발자 모드: 상태 탭의 버전을 7번 누르면 켜고 끔. 드라이브 전송·원본 로그는 12/15부터 개발자 모드 없이 항상 보임
 let devMode = false, devTaps = 0, devTapT = 0;
 function applyDev() {
   document.body.classList.toggle('dev', devMode);
@@ -436,7 +436,7 @@ async function loadStatus() {
   $('#st-dev').innerHTML = row('상태', (s.parked ? '<span class="pill ok">P단 정차 · 설정 가능</span>' : s.onroad ? '<span class="pill acc">주행 중</span>' : '<span class="pill">정차</span>')
       + (s.onroad && s.gear ? ` <small>기어 ${s.gear.gear || '모름'}${s.gear.age == null ? ' · 신호 없음' : s.gear.age > 2 ? ' · ' + s.gear.age + '초 전' : ''}</small>` : ''))
     + row('버전', `<span onclick="devTap()" style="cursor:default">${esc(d.Version)}</span>`) + row('브랜치', esc(d.GitBranch)) + row('커밋', esc((d.GitCommit||'').slice(0,8)))
-    + (devMode ? row('구글 드라이브', s.drive.configured ? '<span class="pill ok">연결됨</span>' : '<span class="pill bad">미설정</span>') : '')
+    + row('구글 드라이브', s.drive.configured ? '<span class="pill ok">연결됨</span>' : '<span class="pill bad">미설정</span>')
     + row('폰 내비', !s.nmirror ? '-' : s.nmirror.connected
         ? `<span class="pill ok">연결됨</span> <small>${esc(s.nmirror.peer)}${s.nmirror.road_limit.road_limit_speed ? ' · 제한 ' + s.nmirror.road_limit.road_limit_speed + 'km/h' : ''}</small>`
         : '<span class="pill">연결 안 됨</span>')
@@ -477,13 +477,13 @@ async function loadRoutes() {
     <div class="route">
       <div class="top"><span class="name">${esc(r.route)}</span><span class="k">${when(r.mtime)}</span></div>
       <small>${r.segments.length}구간 · ${size(r.size)} · ${r.kinds.map(k => ({qlog:'요약',rlog:'원본',qcamera:'영상'}[k])).join(', ')}</small>
-      <div class="grid2"><button class="b dev-only send-b" data-route="${esc(r.route)}" onclick="send('${esc(r.route)}')">드라이브로 보내기</button>
+      <div class="grid2"><button class="b send-b" data-route="${esc(r.route)}" onclick="send('${esc(r.route)}')">드라이브로 보내기</button>
       <button class="b ghost" onclick="$('#dl-${i}').hidden = !$('#dl-${i}').hidden">파일 받기</button></div>
       <div id="dl-${i}" hidden>
         <div class="grid2"><button class="b ghost" onclick="dlAll('${esc(r.route)}', 'qlog')">요약 전체 받기</button>
-        <button class="b ghost dev-only" onclick="dlAll('${esc(r.route)}', 'rlog')">원본 전체 받기</button></div>
+        <button class="b ghost" onclick="dlAll('${esc(r.route)}', 'rlog')">원본 전체 받기</button></div>
         ${r.segments.map(s => `<div class="row"><span class="k">${s}번 구간 (${s}~${s + 1}분)</span><span>
-          <a href="#" onclick="dl('${esc(r.route)}', ${s}, 'qlog');return false">요약</a><span class="dev-only"> ·
+          <a href="#" onclick="dl('${esc(r.route)}', ${s}, 'qlog');return false">요약</a><span> ·
           <a href="#" onclick="dl('${esc(r.route)}', ${s}, 'rlog');return false">원본</a></span></span></div>`).join('')}
       </div>
     </div>`).join('');

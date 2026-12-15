@@ -394,8 +394,8 @@ def main(demo=False):
     v_ego = max(sm["carState"].vEgo, 0.)
     if run_count % 20 == 0:  # 준파일럿: 앱에서 정한 조향 시점 (1초에 한 번 읽음)
       try:
-        from openpilot.junpilot.store import steer_tuning
-        jp_timing = steer_tuning()[1]
+        from openpilot.junpilot.store import get_settings, steer_tuning
+        jp_timing = 0.0 if bool(get_settings().get("steer_stock", True)) else steer_tuning()[1]
       except Exception:
         jp_timing = 0.0
     lat_delay = max(sm["lateralDelay"].lateralDelay + lat_smooth_seconds + jp_timing, 0.0)
