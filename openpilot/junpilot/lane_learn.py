@@ -29,10 +29,11 @@ PREVIEW_X = (5.0, 25.0)   # 내다보는 거리 범위 (m)
 TAU = 0.8                 # 위치 평균 시간 (초)
 KP = 0.30                 # (m/s²)/m: 지금 벗어난 만큼 바로 되돌리는 몫 (10cm → 0.03)
 KI = 0.05                 # (m/s²)/(m·s): 칸에 쌓는 속도 (30cm 벗어난 채 20초 → 0.3)
-C_MAX = 0.6               # 칸에 기억하는 보정 상한 (m/s²)
-A_MAX = 0.7               # 전체 보정 상한 (m/s²)
-A_RATE = 0.25             # 보정 변화 상한 (m/s² / 초)
-K_MAX = 0.002             # 더하는 곡률 상한 (1/m)
+KI_CURVE = 0.15           # 커브 칸은 한 번 지나는 시간이 짧아 3배 빠르게 (12/15 로그: 오른쪽 커브에서 안쪽 50~77cm)
+C_MAX = 0.8               # 칸에 기억하는 보정 상한 (m/s²)
+A_MAX = 1.0               # 전체 보정 상한 (m/s²)
+A_RATE = 0.5             # 보정 변화 상한 (m/s² / 초): 커브에 들어갈 때 기억한 값으로 2초 안에
+K_MAX = 0.004             # 더하는 곡률 상한 (1/m). 0.002면 50km/h에서 0.4m/s²밖에 못 밀어 커브에서 부족했음
 MAX_JUMP = 0.6            # 위치가 한 번에 이만큼 튀면(차선 변경·합류·차선 오인식) 무시
 HOLD = 1.5                # 조건이 깨져도 이만큼은 보정 유지
 DECAY = 0.15              # 그 뒤 보정이 0으로 돌아가는 속도 (m/s² / 초)
@@ -207,7 +208,8 @@ class LaneLearn:
       a = min(dt / TAU, 1.0)
       self.err_f = err if self.err_f is None else self.err_f + a * (err - self.err_f)
       b = self._bin(key)
-      b["c"] = min(max(b["c"] + KI * b["g"] * self.err_f * dt, -C_MAX), C_MAX)
+      ki = KI if key[0] == "S" else KI_CURVE
+      b["c"] = min(max(b["c"] + ki * b["g"] * self.err_f * dt, -C_MAX), C_MAX)
       b["n"] += 1
       b["err_sum"] += err
       self._check(b, err)
