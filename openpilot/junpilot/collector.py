@@ -158,12 +158,16 @@ class Collector:
     self._traffic_said_t: dict = {}
     self.thread: threading.Thread | None = None
     self.last_error = ""  # 관리 화면 진단용
+    from openpilot.junpilot.ambient import Ambient
+    self.ambient = Ambient()
 
   def run(self):
     import openpilot.cereal.messaging as messaging
     # 100Hz carState에 맞춰 매번 깨지 않고 0.1초마다 최신 메시지만 읽음 (콤마 부하 줄이기)
-    sm = messaging.SubMaster(['carState', 'selfdriveState', 'radarState', 'carControl', 'modelV2', 'deviceState', 'extrinsicsCalibration', 'radarTracks'],
-                              ignore_alive=['radarTracks'], ignore_valid=['radarTracks'], ignore_avg_freq=['radarTracks'])
+    sm = messaging.SubMaster(['carState', 'selfdriveState', 'radarState', 'carControl', 'modelV2', 'deviceState', 'extrinsicsCalibration', 'radarTracks',
+                              'wideRoadCameraState'],
+                             ignore_alive=['radarTracks', 'wideRoadCameraState'], ignore_valid=['radarTracks', 'wideRoadCameraState'],
+                             ignore_avg_freq=['radarTracks', 'wideRoadCameraState'])
     while True:
       time.sleep(0.1)  # 10Hz로 처리
       sm.update(0)
@@ -195,6 +199,9 @@ class Collector:
 
   def _process(self, sm):
     snap = snapshot_from(sm, read_speed_debug())
+    if sm.updated['wideRoadCameraState']:  # 바깥 밝기 (보조 화면 밝기 자동 조절)
+      cam = sm['wideRoadCameraState']
+      self.ambient.update(snap.t, float(cam.exposureValPercent), float(cam.gain))
     self._update_traffic(sm, snap)
     for ev in self.tracker.update(snap):
       self.bc.publish("event", ev)
@@ -207,7 +214,7 @@ class Collector:
     if snap.t - self._last_state_t >= STATE_INTERVAL:
       self._last_state_t = snap.t
       self.last_state = dict(state_json(snap), **display_inputs(sm, snap.t),
-                             traffic=self.traffic.state, scene=scene_json(sm, snap.t))
+                             traffic=self.traffic.state, scene=scene_json(sm, snap.t), dark=self.ambient.get(snap.t))
       self.bc.publish("state", self.last_state)
 
   def _update_traffic(self, sm, snap):
