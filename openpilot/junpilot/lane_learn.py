@@ -9,7 +9,9 @@
 5) 스스로 검사: 보정을 쓰기 시작한 뒤 오히려 가운데에서 더 벗어나면 그 칸 값을 절반으로 줄이고 배우는 속도도 낮춘다
 6) 안전: 보정 크기 상한, 바뀌는 속도 상한, 차선이 흐리거나 깜빡이·차선 변경·저속이면 쌓지 않고 천천히 0으로
 
-부호: 위치 오차 + = 차가 가운데보다 오른쪽. 보정 가속도·곡률 + = 왼쪽으로.
+부호 (오파 규칙, 12/15 실차 로그로 확인): 차선 y + = 오른쪽, 곡률 + = 오른쪽으로 도는 것
+(controlsd: curvature = -VM(조향각), 조향각 + = 왼쪽). 위치 오차 + = 차가 가운데보다 오른쪽.
+칸에 기억하는 보정 가속도(c, acc) + = 왼쪽으로 미는 것 → 오파에 넘기는 곡률은 -acc/v².
 """
 import math
 from collections import deque
@@ -56,7 +58,7 @@ def bin_key(curv: float, v: float) -> str:
   if a < CURV_EDGES[0]:
     return f"S{si}"
   ci = 1 + sum(a >= e for e in CURV_EDGES[1:])
-  return f"{'L' if curv > 0 else 'R'}{ci}s{si}"
+  return f"{'R' if curv > 0 else 'L'}{ci}s{si}"  # 오파 곡률 + = 오른쪽 커브
 
 
 def bin_name(key: str) -> str:
@@ -174,7 +176,7 @@ class LaneLearn:
   def update(self, dt: float, v: float, active: bool, enabled: bool, model_curv: float,
              left_x, left_y, right_x, right_y, left_p: float, right_p: float,
              blinker: bool, lane_change: bool, pressed: bool) -> float:
-    """더할 곡률(1/m, + 왼쪽)."""
+    """더할 곡률(1/m, 오파 규칙: + 오른쪽)."""
     self.t += dt
     self.press_cool = max(self.press_cool - dt, 0.0)
     if not active or not enabled:
@@ -222,7 +224,7 @@ class LaneLearn:
         self.acc += min(max(-self.acc, -step), step)
 
     vv = max(v, 5.0)
-    return min(max(self.acc / (vv * vv), -K_MAX), K_MAX)
+    return min(max(-self.acc / (vv * vv), -K_MAX), K_MAX)  # acc + = 왼쪽으로 → 오파 곡률은 음수
 
   def stats(self) -> list[dict]:
     """관리 화면용: 칸마다 평균 위치·기억한 보정·잡은 횟수."""

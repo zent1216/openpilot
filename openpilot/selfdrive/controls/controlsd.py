@@ -384,10 +384,12 @@ class Controls:
           new_desired_curvature += (curvature_ahead(vx, yr, ModelConstants.T_IDXS, tau) -
                                     curvature_ahead(vx, yr, ModelConstants.T_IDXS, 0.0))
         # 앞차에 바짝 붙었을 때 왼쪽으로 파고들면 차로 중앙 쪽으로 작게 되돌림 (오른쪽으로만, 상한 있음)
-        close_corr = self.jp_close_lead_center(CS, model_v2)
+        # 12/15: 이 두 모듈은 안에서 '+ = 왼쪽'으로 계산한다. 오파 곡률은 '+ = 오른쪽'이라 부호를 바꿔 더한다
+        # (예전엔 그대로 더해서 반대쪽으로 밀었음)
+        close_corr = -self.jp_close_lead_center(CS, model_v2)
         new_desired_curvature += close_corr
         # 차로 가운데 맞추기 + 차로 위치 보정(cm): 한쪽으로 붙어 가는 버릇을 몇 초 평균으로 천천히 되돌림
-        new_desired_curvature += self.jp_lane_center(CS, model_v2, model_curv, abs(close_corr) > 1e-6)
+        new_desired_curvature -= self.jp_lane_center(CS, model_v2, model_curv, abs(close_corr) > 1e-6)
       else:
         if hasattr(self, "_jp_center"):
           self._jp_center.reset()

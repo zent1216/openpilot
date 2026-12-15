@@ -15,7 +15,7 @@ def lines(pos: float, width: float = 3.4):
 
 
 class Toy:
-  """오파 모델 흉내: 상황마다 가운데에서 bias만큼 비켜 가려는 버릇. 더한 옆 가속도는 위치를 옮긴다."""
+  """오파 모델 흉내: 상황마다 가운데에서 bias만큼 비켜 가려는 버릇. add_acc(+ 왼쪽)는 위치를 왼쪽(-)으로 민다."""
 
   def __init__(self, bias: float, k: float = 0.5):
     self.bias, self.k, self.pos, self.vel = bias, k, bias, 0.0
@@ -33,15 +33,15 @@ def run(ll: LaneLearn, toy: Toy, secs: float, v=15.0, curv=0.0, press=None, p=0.
     lx, ly, rx, ry = lines(toy.pos)
     pressed = bool(press and press(i * DT))
     k = ll.update(DT, v, True, True, curv, lx, ly, rx, ry, p, p, False, False, pressed)
-    toy.step(k * v * v)
+    toy.step(-k * v * v)  # 오파 곡률 + = 오른쪽 → 왼쪽 가속도는 -k·v²
     errs.append(toy.pos)
   return errs
 
 
 def test_bin_keys():
   assert bin_key(0.0, 15) == "S1"
-  assert bin_key(0.01, 25) == "L2s2"
-  assert bin_key(-0.02, 5) == "R3s0"
+  assert bin_key(0.01, 25) == "R2s2"   # 오파 곡률 + = 오른쪽 커브
+  assert bin_key(-0.02, 5) == "L3s0"
 
 
 def test_lane_error_sign():
@@ -65,10 +65,10 @@ def test_learns_to_center_and_remembers():
 
 def test_curve_bins_separate():
   ll = LaneLearn()
-  run(ll, Toy(bias=-0.25), 60, curv=0.01)   # 왼쪽 커브에서 안쪽(왼쪽)으로 파고듦
-  run(ll, Toy(bias=0.25), 60, curv=-0.01)   # 오른쪽 커브에서 안쪽(오른쪽)으로 파고듦
-  assert ll.bins[bin_key(0.01, 15)]["c"] < 0
-  assert ll.bins[bin_key(-0.01, 15)]["c"] > 0
+  run(ll, Toy(bias=0.25), 60, curv=0.01)    # 오른쪽 커브(오파 곡률 +)에서 안쪽(오른쪽)으로 파고듦 (12/15 로그: +25cm)
+  run(ll, Toy(bias=-0.25), 60, curv=-0.01)  # 왼쪽 커브에서 안쪽(왼쪽)으로 파고듦
+  assert ll.bins[bin_key(0.01, 15)]["c"] > 0   # 왼쪽으로 밀어 줌
+  assert ll.bins[bin_key(-0.01, 15)]["c"] < 0
 
 
 def test_press_boosts_bin():
@@ -104,3 +104,16 @@ def test_self_check_cuts_bad_bin():
   b.update(base_n=3000, base_abs=0.05, c=0.3, use_n=2999, use_abs=0.2)
   ll._check(b, 0.2)
   assert b["c"] == 0.15 and b["cut"] == 1 and b["g"] == 0.5
+
+
+def test_sign_matches_openpilot_convention():
+  """12/15 실차 로그: 조향각 + (왼쪽) ↔ 오파 곡률 −. 차가 오른쪽에 있으면 왼쪽으로 = 오파 곡률을 음수로 더해야 한다."""
+  ll = LaneLearn()
+  k = 0.0
+  for _ in range(300):
+    k = ll.update(DT, 15.0, True, True, 0.0, *lines(0.4), 0.9, 0.9, False, False, False)
+  assert k < 0
+  ll = LaneLearn()
+  for _ in range(300):
+    k = ll.update(DT, 15.0, True, True, 0.0, *lines(-0.4), 0.9, 0.9, False, False, False)
+  assert k > 0
