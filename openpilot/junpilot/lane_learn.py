@@ -48,7 +48,7 @@ CHECK_WORSE = 1.15        # 쓰는 중 평균 오차가 기준의 이만큼 넘�
 CHECK_MARGIN = 0.03       # m
 GAIN_MIN = 0.25
 
-VERSION = 1
+VERSION = 2  # 12/15 부호 수정: 1로 쌓인 값은 반대로 밀던 중에 배운 값이라 버림
 
 
 def bin_key(curv: float, v: float) -> str:
