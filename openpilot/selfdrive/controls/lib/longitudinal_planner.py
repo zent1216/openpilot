@@ -54,11 +54,26 @@ class LongitudinalPlanner:
     self.a_desired_trajectory = np.zeros(CONTROL_N)
     self.j_desired_trajectory = np.zeros(CONTROL_N)
 
+  def _jp_cluster_ratio(self) -> float:
+    self._jp_cal_n = getattr(self, "_jp_cal_n", 0) - 1
+    if self._jp_cal_n <= 0:
+      self._jp_cal_n = 100
+      try:
+        from openpilot.junpilot.store import get_settings
+        from openpilot.junpilot.speed import cluster_ratio
+        self._jp_cal = cluster_ratio(get_settings())
+      except Exception:
+        self._jp_cal = 1.0
+    return getattr(self, "_jp_cal", 1.0)
+
   def update(self, sm):
     v_ego = sm['carState'].vEgo
     personality = sm['selfdriveState'].personality
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
+    # 준파일럿: 설정속도는 계기판 숫자 → 실제 속도로 (PV5 계기판은 실제보다 약 3~5% 높게 보임, 12/15)
+    if self.CP.openpilotLongitudinalControl and v_cruise_kph < V_CRUISE_MAX:
+      v_cruise /= self._jp_cluster_ratio()
     # 준파일럿 롱컨: 커브·단속·끼어들기 감속 목표(controlsd 계산)를 크루즈 속도 상한으로
     jp_target = float(getattr(sm['carControl'].cruiseControl, "junpilotTargetSpeed", 0.0))
     if jp_target > 0:

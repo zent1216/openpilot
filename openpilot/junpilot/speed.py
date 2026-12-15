@@ -74,6 +74,17 @@ def style_bias_zero(style: dict) -> float:
   return float(style["lat_bias"])
 
 
+
+NAVI_SAFE = 2.0  # km/h, 롱컨 단속 구간: 계기판 기준 제한속도보다 이만큼 낮게
+
+
+def cluster_ratio(settings: dict) -> float:
+  """계기판 속도 / 실제 속도 ('표시 속도 보정' 설정, 기본 103%)."""
+  try:
+    return min(max(int(settings.get("speed_cal", 103)), 95), 110) / 100.0
+  except (TypeError, ValueError):
+    return 1.03
+
 class SpeedPlanner:
   def __init__(self, clock=time.monotonic):
     self.clock = clock
@@ -214,18 +225,24 @@ class SpeedPlanner:
     if navi <= 0 or round(navi * 3.6) != self.camera_override:
       self.camera_override = None
     self.camera_navi = round(navi * 3.6)
+    # 롱컨: 운전자 설정속도·단속 제한속도는 계기판 숫자다. PV5 계기판은 실제 속도보다 약 3~5% 높게 보여서
+    # 실제 속도로 바꿔 쓴다 (12/15: 설정 100인데 계기판 105로 달리고, 구간단속에서 순정이 계기판 100에서 끊어
+    # 93~99km/h로 출렁이던 문제). 단속 구간은 계기판 기준 NAVI_SAFE만큼 더 낮춰 순정 제한과 다투지 않게 한다
+    cal = cluster_ratio(s) if self.op_long else 1.0
+    set_cap = self.driver_set / cal
     if s.get("navi_slowdown", True) and s.get("auto_slow", True) and navi > 0 and self.camera_override is None:
       learned_margin = self.learner.margin_adj() if self.learner is not None else 0.0
-      self.camera_limit = navi + (s.get("navi_margin", 0) + learned_margin) * KPH
+      safe = NAVI_SAFE if self.op_long else 0.0
+      self.camera_limit = (navi - safe * KPH) / cal + (s.get("navi_margin", 0) + learned_margin) * KPH
 
     lim_lead = self._lead_limit(CS, s)
     lim_cutin = self._cutin_limit(CS, s)
 
-    want = max(min(self.driver_set, lim_curve, self.camera_limit, lim_lead, lim_cutin), MIN_TARGET)
+    want = max(min(set_cap, lim_curve, self.camera_limit, lim_lead, lim_cutin), MIN_TARGET)
     # 화면·로그에 감속 이유를 남김 (12/13: 앞차 없이 줄인 걸 팬텀 브레이크로 느낌)
     lims = ((REASON_CURVE, lim_curve), (REASON_CAMERA, self.camera_limit), (REASON_LEAD, lim_lead), (REASON_CUTIN, lim_cutin))
     low = min(lims, key=lambda x: x[1])
-    want_reason = low[0] if low[1] < self.driver_set - 0.5 * KPH else REASON_NONE
+    want_reason = low[0] if low[1] < set_cap - 0.5 * KPH else REASON_NONE
 
     # 내릴 때는 바로, 올릴 때는 여유가 생기고 잠시 유지돼야 올림 (출렁임 방지)
     # 다시 올릴 때는 한 번에 운전자 설정속도로 올리지 않고 '지금 속도 + RETURN_AHEAD'까지만:
@@ -245,7 +262,7 @@ class SpeedPlanner:
       else:
         self.release_t = None
 
-    if self.target >= self.driver_set - 0.5 * KPH:
+    if self.target >= set_cap - 0.5 * KPH:
       self.reason = REASON_NONE
     elif want_reason != REASON_NONE and want <= self.target + 0.5 * KPH:
       self.reason = want_reason

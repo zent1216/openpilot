@@ -296,3 +296,21 @@ def test_learned_lat_never_loosens_curve_slowdown(planner, monkeypatch):
   step(p3, clk, cs(100), model(100 * KPH))
   soft = step(p3, clk, cs(100), model(100 * KPH, radius=150), secs=0.05)
   assert soft < base - 0.5
+
+
+def test_op_long_uses_cluster_speed(planner):
+  # 12/15: 롱컨에서 설정 100(계기판)인데 실제 100(계기판 약 105)으로 달리고, 구간단속 100에서
+  # 순정이 계기판 100으로 끊어 93~99로 출렁임 → 설정·단속 속도를 실제 속도로 바꿔 계기판 기준으로 맞춤
+  p, clk = planner
+  p.op_long = True
+  p.op_enabled = True
+  base = speed.cluster_ratio(store.get_settings())
+  c = cs(100)
+  c.vCruise = 100
+  t = step(p, clk, c, model(97 * KPH))
+  assert t * 3.6 == pytest.approx(100 / base, abs=0.3)  # 설정 100 = 계기판 100
+  c.junpilotNaviLimit = 100 * KPH
+  c.junpilotNaviKind = 2
+  t = step(p, clk, c, model(97 * KPH))
+  assert t * 3.6 == pytest.approx((100 - speed.NAVI_SAFE) / base, abs=0.3)
+  assert t * 3.6 * base < 100  # 계기판으로는 100 아래 → 순정 구간단속 제한과 다투지 않음
