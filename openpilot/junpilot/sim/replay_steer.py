@@ -47,7 +47,6 @@ def replay(path: str, start: str = "", end: str = "", every: int = 25):
           rows.append((wt, m.carState.vEgo * 3.6, cc.actuators.steeringAngleDeg, ctrl.apply_angle_last, ctrl.angle_gain,
                        m.carState.steeringAngleDeg, m.carState.steeringTorque))
   logged = {}
-  st = None
   for m in msgs:
     if m.which() == 'carOutput':
       wt = (datetime.datetime.fromtimestamp(m.logMonoTime / 1e9 + off, KST)).strftime('%H:%M:%S.%f')[:10]
