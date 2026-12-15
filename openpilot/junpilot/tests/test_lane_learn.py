@@ -117,3 +117,22 @@ def test_sign_matches_openpilot_convention():
   for _ in range(300):
     k = ll.update(DT, 15.0, True, True, 0.0, *lines(-0.4), 0.9, 0.9, False, False, False)
   assert k > 0
+
+
+def test_yields_fast_when_driver_steers_or_turning():
+  """12/15 20:40: 교차로 좌회전 때 핸들이 버팀 → 운전자가 잡거나 급회전이면 보정을 1초 안에 뺀다."""
+  ll = LaneLearn()
+  run(ll, Toy(bias=0.4), 30)
+  before = abs(ll.acc)
+  assert before > 0.1
+  for _ in range(5):  # 0.05초 잡음
+    ll.update(DT, 15.0, True, True, 0.0, *lines(0.4), 0.9, 0.9, False, False, True)
+  assert abs(ll.acc) < before
+  for _ in range(50):
+    ll.update(DT, 15.0, True, True, 0.0, *lines(0.4), 0.9, 0.9, False, False, True)
+  assert abs(ll.acc) < 1e-6
+  ll2 = LaneLearn()
+  run(ll2, Toy(bias=0.4), 30)
+  for _ in range(100):  # 반경 30m 좌회전
+    k = ll2.update(DT, 8.0, True, True, -0.033, *lines(0.4), 0.9, 0.9, False, False, False)
+  assert abs(k) < 1e-6

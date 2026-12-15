@@ -36,7 +36,9 @@ A_RATE = 0.5             # 보정 변화 상한 (m/s² / 초): 커브에 들어�
 K_MAX = 0.004             # 더하는 곡률 상한 (1/m). 0.002면 50km/h에서 0.4m/s²밖에 못 밀어 커브에서 부족했음
 MAX_JUMP = 0.6            # 위치가 한 번에 이만큼 튀면(차선 변경·합류·차선 오인식) 무시
 HOLD = 1.5                # 조건이 깨져도 이만큼은 보정 유지
-DECAY = 0.15              # 그 뒤 보정이 0으로 돌아가는 속도 (m/s² / 초)
+DECAY = 0.5               # 그 뒤 보정이 0으로 돌아가는 속도 (m/s² / 초)
+PRESS_DECAY = 2.0         # 운전자가 핸들을 잡으면 보정을 이 속도로 바로 뺀다 (12/15 20:40 좌회전 때 핸들이 버팀)
+TURN_CURV = 0.02          # 1/m (반경 50m). 이보다 급한 곳(교차로 회전·램프)은 차선 기준 보정을 하지 않는다
 # 운전자가 핸들을 잡았을 때
 PRESS_LOOKBACK = 1.5      # 초
 PRESS_MIN_ERR = 0.20      # m, 잡기 직전 평균 오차가 이보다 크면 '오파가 가운데를 못 잡은 곳'
@@ -193,12 +195,13 @@ class LaneLearn:
                 and (self.err_f is None or abs(err - self.err_f) <= MAX_JUMP))
 
     # 운전자가 핸들을 잡는 순간 (직전 상황으로 판단)
-    if pressed and not self.press_prev and not blinker and not lane_change:
+    turning = abs(model_curv) > TURN_CURV
+    if pressed and not self.press_prev and not blinker and not lane_change and not turning:
       self._on_press()
     self.press_prev = pressed
 
-    good = lines_ok and v >= MIN_V and not blinker and not lane_change and not pressed
-    if lines_ok and v >= MIN_V and not blinker and not lane_change:
+    good = lines_ok and v >= MIN_V and not blinker and not lane_change and not pressed and not turning
+    if lines_ok and v >= MIN_V and not blinker and not lane_change and not turning:
       self.hist.append((self.t, key, err))
     while self.hist and self.hist[0][0] < self.t - PRESS_LOOKBACK - 0.5:
       self.hist.popleft()
@@ -215,11 +218,15 @@ class LaneLearn:
       self._check(b, err)
       self.dirty = True
       self._toward(min(max(b["c"] + KP * self.err_f, -A_MAX), A_MAX), dt)
-    elif pressed:
-      self.err_f = None  # 운전자가 잡고 있는 동안은 보정 유지 (핸들을 놓았을 때 튀지 않게)
+    elif pressed or turning:
+      # 운전자가 핸들을 잡거나 급하게 도는 중이면 보정을 바로 뺀다 (운전자와 다투지 않게)
+      self.err_f = None
+      self.bad_t = HOLD
+      step = PRESS_DECAY * dt
+      self.acc += min(max(-self.acc, -step), step)
     else:
       self.bad_t += dt
-      if self.bad_t > HOLD:
+      if self.bad_t >= HOLD:
         self.err_f = None
         # 차선이 흐리거나 깜빡이·차선 변경·저속: 위치를 확인할 수 없으니 보정을 천천히 0으로
         step = DECAY * dt
