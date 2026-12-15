@@ -172,13 +172,13 @@ class DriveStyle:
     return 0 if a < LAUNCH_BINS[0] else (1 if a < LAUNCH_BINS[1] else 2)
 
   def maybe_apply(self, now: float, v: float) -> dict:
-    """정차 중에만 롱컨 차간거리·가속 반응 설정을 배운 값으로 맞춘다. 바뀐 항목을 돌려줌."""
+    """정차 중에만 롱컨 가속 반응 설정을 배운 값으로 맞춘다 (차간거리는 안 바꿈). 바뀐 항목을 돌려줌."""
     if v > 0.3 or now - self.last_apply < APPLY_EVERY:
       return {}
     want = {}
-    g, a = self.gap_level(), self.accel_level()
-    if g is not None:
-      want["long_gap"] = g
+    # 차간거리는 바꾸지 않음 (12/16): 정차 중에 배운 단계로 바꾸면 '마지막에 쓴 단계로 시작'이 깨짐
+    # (12/15 로그: 시동 직후 3단 → 4단). 시작 단계는 '롱컨 시작 차간거리' 설정이 정함. 배운 값은 AI 화면에 보여 줌
+    a = self.accel_level()
     if a is not None:
       want["long_accel"] = a
     if not want:

@@ -458,6 +458,9 @@ class Controls:
                                                           CC.enabled and CS.cruiseState.enabled, learned_gap)
       else:
         CC.cruiseControl.junpilotGap = base_gap
+      if self.CP.openpilotLongitudinalControl and self.sm['selfdriveState'].junpilotGap:
+        # 롱컨: 오파 단계(selfdrived, 시작 단계 유지)에 카메라(순정) 단계를 버튼으로 맞춤
+        CC.cruiseControl.junpilotGap = int(self.sm['selfdriveState'].junpilotGap)
 
     self.jp_drive_style(CS, CC)
     self.jp_shadow(CS, CC, self.sm['modelV2'])
