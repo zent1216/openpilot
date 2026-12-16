@@ -315,3 +315,22 @@ def test_branch_switch_api(env):
   dev.update_req = None
   assert s.post(base + "/api/branch", json={"branch": "junpilot"}).status_code == 403
   assert dev.update_req is None and dev.params["UpdaterTargetBranch"] == "junpilot-next"
+
+
+def test_gap_settings_merged_into_one(env):
+  """12/17: 차간거리 칸은 '시동 켤 때' 하나만 보이고, 마지막 단계(long_gap)는 숨겨서 저장·시작 단계 계산에만 쓴다."""
+  from openpilot.junpilot import long_gap
+  app, dev, base = env
+  s = paired(app, base)
+  st = s.get(base + "/api/settings").json()
+  assert "long_gap" not in st["junpilot"]
+  assert "long_gap_start" in st["junpilot"]
+  assert st["junpilot"]["long_gap_start"]["label"] == "롱컨 차간거리 (시동 켤 때)"
+  # 핸들 버튼으로 바꾼 마지막 단계는 그대로 저장되고(selfdrived 경로) '그대로 두기'가 그 단계로 시작
+  store.set_settings({"long_gap": 2, "long_gap_start": 0})
+  assert long_gap.start_gap(store.get_settings()) == 2
+  # 고정 단계를 고르면 마지막 단계와 상관없이 그 단계
+  assert s.post(base + "/api/settings", json={"junpilot": {"long_gap_start": 3}}).status_code == 200
+  assert long_gap.start_gap(store.get_settings()) == 3
+  # 숨긴 값도 저장 목록에서 빠지지 않음 (빠지면 버튼으로 바꾼 단계를 잃음)
+  assert store.get_settings()["long_gap"] == 2
