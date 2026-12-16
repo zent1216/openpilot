@@ -136,3 +136,89 @@ def test_yields_fast_when_driver_steers_or_turning():
   for _ in range(100):  # 반경 30m 좌회전
     k = ll2.update(DT, 8.0, True, True, -0.033, *lines(0.4), 0.9, 0.9, False, False, False)
   assert abs(k) < 1e-6
+
+
+def _replay_0927(ll):
+  import json
+  import os
+  d = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "lane_learn_0927.json")))
+  xs = d["xs"]
+  return [ll.update(DT, v, bool(lat), True, mc, xs, ly, xs, ry, lp, rp, bool(bl), bool(lc), bool(pr))
+          for v, lat, mc, ly, ry, lp, rp, bl, lc, pr, _ in d["rows"]]
+
+
+def _seeded(bins):
+  from openpilot.junpilot.lane_learn import VERSION, _new_bin
+  data = {"v": VERSION, "bins": {}}
+  for k, c in bins.items():
+    b = _new_bin()
+    b.update(c=c, n=5000)
+    data["bins"][k] = b
+  return LaneLearn(data)
+
+
+def test_real_log_0927_bin_edge_does_not_flap():
+  """12/16 09:27 실제 로그 (30km/h, 반경 약 500m): 모델 곡률이 직진/완만 커브 경계를 오가는데, 두 칸에 반대로 배운 값
+  (차 로그에서 거꾸로 계산: 직진 -0.045, 왼쪽 완만 +0.047)이 번갈아 쓰여 보정이 1.5초마다 뒤집혔음 (핸들 ±3도)."""
+  out = _replay_0927(_seeded({"S0": -0.045, "L1s0": 0.047}))
+  tv = sum(abs(b - a) for a, b in zip(out, out[1:], strict=False))
+  assert max(abs(x) for x in out) < 1.0e-3, max(abs(x) for x in out)   # 예전 코드 2.0e-3
+  assert tv < 10e-3, tv                                                # 예전 코드 47e-3, 곡률 평균 없으면 12e-3
+
+
+def test_bin_mix_is_continuous_across_edges():
+  # 칸 경계를 지나도 섞은 보정이 뚝 끊기지 않음 (곡률 경계, 속도 경계 둘 다)
+  from openpilot.junpilot.lane_learn import bin_weights
+  vals = {"S1": -0.3, "L1s1": 0.3, "L2s1": 0.6, "S2": 0.2, "L1s2": -0.2}
+  def mix(curv, v):
+    w = bin_weights(curv, v)
+    assert abs(sum(x for _, x in w) - 1.0) < 1e-9
+    return sum(vals.get(k, 0.0) * x for k, x in w)
+  for v in (15.0, 19.4, 20.0):
+    prev = None
+    for i in range(400):
+      m = mix(-i * 0.00005, v)
+      if prev is not None:
+        assert abs(m - prev) < 0.05, (v, i)  # 딱 잘라 고르면 한 번에 0.3~0.6씩 뜀
+      prev = m
+  prev = None
+  for i in range(200):
+    m = mix(-0.001, 14.0 + i * 0.05)
+    if prev is not None:
+      assert abs(m - prev) < 0.05, i
+    prev = m
+
+
+def test_low_speed_curvature_limit():
+  # 저속에서는 같은 옆 가속도라도 핸들 각도로 크게 나와서 곡률 상한을 낮춤
+  from openpilot.junpilot.lane_learn import k_limit
+  assert k_limit(30 / 3.6) < 0.001
+  assert k_limit(80 / 3.6) == K_MAX
+  ll = _seeded({"S0": 0.8})
+  for _ in range(800):
+    k = ll.update(DT, 30 / 3.6, True, True, 0.0, *lines(0.0), 0.9, 0.9, False, False, False)
+  assert abs(k) <= k_limit(30 / 3.6) + 1e-9
+
+
+def test_v2_data_drops_low_speed_bins_only():
+  from openpilot.junpilot.lane_learn import _new_bin
+  bins = {k: dict(_new_bin(), c=0.2) for k in ("S0", "L1s0", "S1", "R2s2")}
+  ll = LaneLearn({"v": 2, "bins": bins})
+  assert set(ll.bins) == {"S1", "R2s2"}
+  assert ll.dirty
+  assert LaneLearn({"v": 1, "bins": bins}).bins == {}
+
+
+def test_correction_grows_slowly_but_lets_go_fast():
+  # 보정이 커지는 쪽(반대쪽으로 뒤집히는 것 포함)은 초당 K_RATE까지만, 운전자가 잡으면 빨리 0으로
+  # (47km/h: 옆 가속도 변화 제한만으로는 곡률이 초당 0.003까지 바뀌는 속도)
+  max_rate = 0.002  # 1/m 초당 (설계값을 여기 고정: 코드 상수를 가져오면 상수가 틀려도 통과함)
+  ll = _seeded({"S1": 0.8})
+  ks = [ll.update(DT, 13.0, True, True, 0.0, *lines(0.0), 0.9, 0.9, False, False, False) for _ in range(100)]
+  assert max(abs(b - a) for a, b in zip([0.0] + ks, ks, strict=False)) <= max_rate * DT + 1e-12
+  for _ in range(400):
+    k = ll.update(DT, 13.0, True, True, 0.0, *lines(0.0), 0.9, 0.9, False, False, False)
+  assert abs(k) > 0.0005
+  for _ in range(50):  # 0.5초 잡기
+    k = ll.update(DT, 13.0, True, True, 0.0, *lines(0.0), 0.9, 0.9, False, False, True)
+  assert abs(k) < 1e-4
