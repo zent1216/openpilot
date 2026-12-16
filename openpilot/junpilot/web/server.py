@@ -475,7 +475,8 @@ def make_handler(app: App):
                                   "job": app.job.status() if app.job else None,
                                   "report": app.report_status(),
                                   "dev_mode": bool(store.load("dev.json", {}).get("on", False)),
-                                  "update_progress": update_progress()})
+                                  "update_progress": update_progress(),
+                                  "branch": app.dev.branch_state()})
         if path == "/api/calibration":
           return self._send(200, app.dev.calibration(getattr(app.collector, "last_calibration", None)))
         if path == "/api/settings":
@@ -671,6 +672,11 @@ def make_handler(app: App):
           if app.settings_locked():
             return self._send(403, {"error": "주행 중에는 업데이트를 받을 수 없어요. P단에 두고 멈춘 상태에서 다시 시도해 주세요."})
           return self._send(200, {"ok": app.dev.check_update(download=True)})
+        if path == "/api/branch":
+          if app.settings_locked():
+            raise PermissionError("주행 중에는 판을 바꿀 수 없어요. 시동을 끄거나 P단에 멈춘 뒤 바꿔 주세요.")
+          ok = app.dev.set_branch(str(body.get("branch", "")))
+          return self._send(200, {"ok": ok, "branch": app.dev.branch_state()})
         if path == "/api/reboot":
           if app.settings_locked():
             raise PermissionError("주행 중에는 재부팅할 수 없어요. P단에 두고 멈춘 상태에서 해 주세요.")

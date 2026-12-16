@@ -93,3 +93,41 @@ def test_diagnose_runs(env):
   assert requests.post(base + "/api/diagnose", json={}).status_code == 200
   job = wait_job()
   assert job["state"] == "완료" and "관리 페이지 프로그램" in job["log"]
+
+
+def test_switch_branch_between_two_only(env, tmp_path):
+  op, data, params, base, g = env
+  # 원격 저장소에 두 판을 만들고 장치 저장소의 origin 으로 연결
+  remote = tmp_path / "remote.git"
+  subprocess.run(["git", "clone", "-q", "--bare", str(op), str(remote)], check=True)
+  work = tmp_path / "work"
+  subprocess.run(["git", "clone", "-q", "-b", "junpilot", str(remote), str(work)], check=True)
+  w = lambda *a: subprocess.run(["git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)  # noqa: E731
+  w("checkout", "-q", "-b", "junpilot-next")
+  w("commit", "-q", "--allow-empty", "-m", "넥스트 버전")
+  w("push", "-q", "origin", "junpilot-next")
+  g("remote", "add", "origin", str(remote))
+
+  assert requests.post(base + "/api/switch_branch", json={"branch": "master"}).status_code == 400
+  assert requests.post(base + "/api/switch_branch", json={"branch": "junpilot; rm -rf /"}).status_code == 400
+
+  r = requests.post(base + "/api/switch_branch", json={"branch": "junpilot-next"})
+  assert r.status_code == 200, r.text
+  job = wait_job()
+  assert job["state"] == "완료" and "reboot" in job["log"], job["log"]
+  s = requests.get(base + "/api/status").json()
+  assert s["branch"] == "junpilot-next" and s["subject"] == "넥스트 버전"
+  assert (params / "UpdaterTargetBranch").read_text() == "junpilot-next"
+
+  r = requests.post(base + "/api/switch_branch", json={"branch": "junpilot"})
+  assert r.status_code == 200, r.text
+  assert wait_job()["state"] == "완료"
+  s = requests.get(base + "/api/status").json()
+  assert s["branch"] == "junpilot" and s["subject"] == "첫 버전"
+  assert (params / "UpdaterTargetBranch").read_text() == "junpilot"
+
+
+def test_switch_branch_blocked_while_onroad(env):
+  op, data, params, base, g = env
+  (params / "IsOffroad").write_text("0")
+  assert requests.post(base + "/api/switch_branch", json={"branch": "junpilot-next"}).status_code == 403
