@@ -8,6 +8,10 @@
 4) 운전자가 핸들을 잡으면: 잡기 직전 1.5초 동안 차가 가운데에서 크게 벗어나 있었으면 그 칸을 '위험했던 곳'으로 보고 한 번에 크게 고친다
 5) 스스로 검사: 보정을 쓰기 시작한 뒤 오히려 가운데에서 더 벗어나면 그 칸 값을 절반으로 줄이고 배우는 속도도 낮춘다
 6) 안전: 보정 크기 상한, 바뀌는 속도 상한, 차선이 흐리거나 깜빡이·차선 변경·저속이면 쌓지 않고 천천히 0으로
+7) 칸 경계 (12/16 수정): 칸을 딱 잘라 고르면 경계 근처에서 1.5초마다 칸이 바뀌며 보정이 뒤집혀 핸들이 좌우로 흔들림
+   (12/16 09:26~27, 30km/h·반경 500m 커브: 직진 칸 +1.2·커브 칸 -1.2 (곡률 1/1000) 사이를 오감, 핸들 ±3도).
+   → 경계 근처에서는 이웃 칸을 곡률·속도 비율로 섞어 쓰고 배울 때도 그 비율로 나눠 쌓음. 칸 고르는 곡률은 1초 평균.
+   저속에서는 같은 옆 가속도도 핸들 각도로 크게 나오므로 곡률 상한을 속도에 따라 낮추고, 곡률 변화 속도도 제한
 
 부호 (오파 규칙, 12/15 실차 로그로 확인): 차선 y + = 오른쪽, 곡률 + = 오른쪽으로 도는 것
 (controlsd: curvature = -VM(조향각), 조향각 + = 왼쪽). 위치 오차 + = 차가 가운데보다 오른쪽.
@@ -34,6 +38,15 @@ C_MAX = 0.8               # 칸에 기억하는 보정 상한 (m/s²)
 A_MAX = 1.0               # 전체 보정 상한 (m/s²)
 A_RATE = 0.5             # 보정 변화 상한 (m/s² / 초): 커브에 들어갈 때 기억한 값으로 2초 안에
 K_MAX = 0.004             # 더하는 곡률 상한 (1/m). 0.002면 50km/h에서 0.4m/s²밖에 못 밀어 커브에서 부족했음
+# 칸 섞기: 곡률 경계 ±EDGE_BLEND 비율, 속도 경계 ±SPEED_BLEND 안에서 이웃 칸과 섞음
+EDGE_BLEND = 0.35
+SPEED_BLEND = 6 / 3.6
+CURV_TAU = 1.0            # 칸 고르는 곡률 평균 시간 (초)
+# 저속 곡률 상한 (속도 km/h → 1/m): 30km/h에서 약 0.0006 (핸들 약 1.5도)
+K_LIMIT_BP = (25 / 3.6, 40 / 3.6, 60 / 3.6)
+K_LIMIT_V = (0.0004, 0.0012, K_MAX)
+K_RATE = 0.002            # 더하는 곡률이 커지는 속도 상한 (1/m 초당). 줄어드는 쪽은 K_RATE_DOWN
+K_RATE_DOWN = 0.01
 MAX_JUMP = 0.6            # 위치가 한 번에 이만큼 튀면(차선 변경·합류·차선 오인식) 무시
 HOLD = 1.5                # 조건이 깨져도 이만큼은 보정 유지
 DECAY = 0.5               # 그 뒤 보정이 0으로 돌아가는 속도 (m/s² / 초)
@@ -51,7 +64,46 @@ CHECK_WORSE = 1.15        # 쓰는 중 평균 오차가 기준의 이만큼 넘�
 CHECK_MARGIN = 0.03       # m
 GAIN_MIN = 0.25
 
-VERSION = 2  # 12/15 부호 수정: 1로 쌓인 값은 반대로 밀던 중에 배운 값이라 버림
+VERSION = 3  # 12/15 부호 수정(2), 12/16 칸 섞기(3): 2에서 40km/h 아래 칸은 흔들리던 중에 배운 값이라 버림
+
+
+def _interp(x, xp, fp):
+  if x <= xp[0]:
+    return fp[0]
+  for i in range(1, len(xp)):
+    if x <= xp[i]:
+      t = (x - xp[i - 1]) / (xp[i] - xp[i - 1])
+      return fp[i - 1] + t * (fp[i] - fp[i - 1])
+  return fp[-1]
+
+
+def k_limit(v: float) -> float:
+  return _interp(v, K_LIMIT_BP, K_LIMIT_V)
+
+
+def _axis_weights(x: float, edges, blend_of) -> list[tuple[int, float]]:
+  """x가 들어가는 칸 번호와 비율. 경계 ±blend 안이면 이웃 두 칸을 직선으로 섞음."""
+  for i, e in enumerate(edges):
+    lo, hi = e - blend_of(e), e + blend_of(e)
+    if x < lo:
+      return [(i, 1.0)]
+    if x < hi:
+      w = (x - lo) / (hi - lo)
+      return [(i, 1.0 - w), (i + 1, w)]
+  return [(len(edges), 1.0)]
+
+
+def bin_weights(curv: float, v: float) -> list[tuple[str, float]]:
+  """상황 칸과 섞는 비율 (합 1). 경계에서 멀면 bin_key 하나(1.0)."""
+  side = 'R' if curv > 0 else 'L'
+  cw = _axis_weights(abs(curv), CURV_EDGES, lambda e: e * EDGE_BLEND)
+  sw = _axis_weights(v, SPEED_EDGES, lambda e: SPEED_BLEND)
+  out = []
+  for ci, a in cw:
+    for si, b in sw:
+      if a * b > 0.0:
+        out.append((f"S{si}" if ci == 0 else f"{side}{ci}s{si}", a * b))
+  return out
 
 
 def bin_key(curv: float, v: float) -> str:
@@ -108,8 +160,11 @@ def _new_bin() -> dict:
 class LaneLearn:
   def __init__(self, data: dict | None = None):
     self.bins: dict[str, dict] = {}
-    if isinstance(data, dict) and data.get("v") == VERSION and isinstance(data.get("bins"), dict):
+    ver = data.get("v") if isinstance(data, dict) else None
+    if ver in (2, VERSION) and isinstance(data.get("bins"), dict):
       for k, b in data["bins"].items():
+        if ver == 2 and (k == "S0" or k.endswith("s0")):
+          continue  # 2: 40km/h 아래 칸은 칸 경계 흔들림 중에 배운 값
         nb = _new_bin()
         nb.update({kk: b[kk] for kk in nb if kk in b})
         self.bins[k] = nb
@@ -121,7 +176,9 @@ class LaneLearn:
     self.press_prev = False
     self.press_cool = 0.0
     self.key = ""
-    self.dirty = False
+    self.curv_f: float | None = None
+    self.k_out = 0.0
+    self.dirty = ver == 2  # 2에서 옮겼으면 새 형식으로 저장
 
   def to_dict(self) -> dict:
     return {"v": VERSION, "bins": self.bins}
@@ -184,12 +241,18 @@ class LaneLearn:
     self.press_cool = max(self.press_cool - dt, 0.0)
     if not active or not enabled:
       self.acc, self.err_f, self.bad_t = 0.0, None, 0.0
+      self.curv_f, self.k_out = None, 0.0
       self.hist.clear()
       self.press_prev = pressed
       return 0.0
 
     err, width = lane_error(left_x, left_y, right_x, right_y, v)
-    key = bin_key(model_curv, v)
+    # 칸 고르는 곡률은 1초 평균 (보정이 핸들을 흔들면 모델 곡률도 흔들리고, 그게 다시 칸을 바꾸는 고리를 끊음)
+    if math.isfinite(model_curv):
+      self.curv_f = model_curv if self.curv_f is None else self.curv_f + min(dt / CURV_TAU, 1.0) * (model_curv - self.curv_f)
+    curv_sel = self.curv_f if self.curv_f is not None else 0.0
+    weights = bin_weights(curv_sel, v)
+    key = max(weights, key=lambda kw: kw[1])[0]
     self.key = key
     lines_ok = (left_p >= MIN_PROB and right_p >= MIN_PROB and math.isfinite(err) and WIDTH[0] <= width <= WIDTH[1]
                 and (self.err_f is None or abs(err - self.err_f) <= MAX_JUMP))
@@ -210,14 +273,18 @@ class LaneLearn:
       self.bad_t = 0.0
       a = min(dt / TAU, 1.0)
       self.err_f = err if self.err_f is None else self.err_f + a * (err - self.err_f)
+      c_mix = 0.0
+      for k, w in weights:
+        bk = self._bin(k)
+        ki = KI if k[0] == "S" else KI_CURVE
+        bk["c"] = min(max(bk["c"] + ki * bk["g"] * w * self.err_f * dt, -C_MAX), C_MAX)
+        c_mix += w * bk["c"]
       b = self._bin(key)
-      ki = KI if key[0] == "S" else KI_CURVE
-      b["c"] = min(max(b["c"] + ki * b["g"] * self.err_f * dt, -C_MAX), C_MAX)
       b["n"] += 1
       b["err_sum"] += err
       self._check(b, err)
       self.dirty = True
-      self._toward(min(max(b["c"] + KP * self.err_f, -A_MAX), A_MAX), dt)
+      self._toward(min(max(c_mix + KP * self.err_f, -A_MAX), A_MAX), dt)
     elif pressed or turning:
       # 운전자가 핸들을 잡거나 급하게 도는 중이면 보정을 바로 뺀다 (운전자와 다투지 않게)
       self.err_f = None
@@ -233,7 +300,13 @@ class LaneLearn:
         self.acc += min(max(-self.acc, -step), step)
 
     vv = max(v, 5.0)
-    return min(max(-self.acc / (vv * vv), -K_MAX), K_MAX)  # acc + = 왼쪽으로 → 오파 곡률은 음수
+    lim = k_limit(v)
+    target = min(max(-self.acc / (vv * vv), -lim), lim)  # acc + = 왼쪽으로 → 오파 곡률은 음수
+    # 곡률 변화 속도 제한: 커지는 쪽은 천천히, 0 쪽으로 줄어드는 쪽은 빠르게 (운전자와 다투지 않게)
+    shrinking = abs(target) < abs(self.k_out) and target * self.k_out >= 0.0
+    step = (K_RATE_DOWN if shrinking or pressed or turning else K_RATE) * dt
+    self.k_out += min(max(target - self.k_out, -step), step)
+    return self.k_out
 
   def stats(self) -> list[dict]:
     """관리 화면용: 칸마다 평균 위치·기억한 보정·잡은 횟수."""
