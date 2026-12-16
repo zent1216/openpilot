@@ -8,8 +8,9 @@ from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.mici.onroad import blend_colors
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer as BaseModelRenderer, CLIP_MARGIN, MAX_DRAW_DISTANCE, STOCK_PATH_GRADIENT
-from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.polygon import Gradient, draw_polygon
+from openpilot.system.ui.lib.text_measure import measure_text_cached
 
 LEAD_BAR_LENGTH = 10.0  # px
 LEAD_BAR_WIDTH = 1.8  # m
@@ -126,7 +127,8 @@ class ModelRenderer(BaseModelRenderer):
     model = sm['modelV2']
     radar_state = sm['radarState'] if sm.valid['radarState'] else None
     lead_one = radar_state.leadOne if radar_state else None
-    render_lead_indicator = ui_state.has_longitudinal_control and radar_state is not None
+    # 준파일럿: 순정 크루즈 차량에서도 추적 중인 앞차를 표시
+    render_lead_indicator = radar_state is not None
 
     # Update model data when needed
     model_updated = sm.updated['modelV2']
@@ -166,6 +168,16 @@ class ModelRenderer(BaseModelRenderer):
     if leads[0][0] and abs(leads[1][1] - leads[0][1]) < 3.0:
       leads[1] = (False, 0.0, 0.0)
     ss, cs = sm['selfdriveState'], sm['carState']
+    # 준파일럿: 두 번째 자리는 옆에서 끼어드는 차만 (지나가는 차는 표시 안 함)
+    cut_d = getattr(cs, "junpilotCutInDist", 0.0)
+    if getattr(cs, "junpilotCutInSpeed", 0.0) > 0 and cut_d > 0:
+      leads[1] = (True, cut_d + RADAR_TO_CAMERA, cs.junpilotCutInLat)
+    else:
+      leads[1] = (False, 0.0, 0.0)
+    if leads[0][0] and leads[1][0] and abs(leads[1][1] - leads[0][1]) < 3.0 and abs(leads[1][2] - leads[0][2]) < 1.0:
+      leads[1] = (False, 0.0, 0.0)  # 같은 차
+    self._jp_long_active = bool(sm['carControl'].longActive)
+
     # braking disengages without making openpilot unavailable
     available = ss.enabled or ss.engageable or cs.brakePressed
     self.has_lead = available and (leads[0][0] or leads[1][0])
@@ -183,7 +195,9 @@ class ModelRenderer(BaseModelRenderer):
 
     # the radar is at the front of the car, which is what stops at the planned stop
     lead_distances = [d_rel for present, d_rel, _ in leads if present]
+    self._jp_lead_dist = leads[0][1] - RADAR_TO_CAMERA if leads[0][0] else None
     planning_stop = self._stop_point.update(sm['modelV2'], sm.updated['modelV2'], cs.vEgo, lead_distances)
+    planning_stop = planning_stop and self._longitudinal_control  # 순정 크루즈는 정지 지점 계획이 없음
     d_stop = self._stop_point.d + RADAR_TO_CAMERA
     visible = available and planning_stop and d_stop < MAX_DRAW_DISTANCE and len(lane) > 0
     # brighter than a lead bar to tell them apart
@@ -264,7 +278,47 @@ class ModelRenderer(BaseModelRenderer):
     else:
       draw_polygon(self._rect, path_pts, rl.Color(255, 255, 255, round(30 * self._visible)))
 
+  @staticmethod
+  def _chevron(bar, offset):
+    # 차 바로 아래 바닥에 세모 (위를 향함). 크기는 차선 폭에 맞춰 원근감 있게
+    far = bar[[0, 3]] + offset
+    cx, cy = far.mean(axis=0)
+    s = float(np.clip(np.linalg.norm(far[0] - far[1]) * 0.45, 9.0, 34.0))
+    return cx, cy, s
+
+  @staticmethod
+  def _draw_chevron(cx, cy, s, fill):
+    o = rl.Color(0, 0, 0, int(fill.a * 0.7))
+    g = s * 0.22
+    glow = [(cx + s * 1.25 + g, cy + g * 0.6), (cx, cy - s - g), (cx - s * 1.25 - g, cy + g * 0.6)]
+    chevron = [(cx + s * 1.25, cy), (cx, cy - s), (cx - s * 1.25, cy)]
+    rl.draw_triangle_fan(glow, len(glow), o)
+    rl.draw_triangle_fan(chevron, len(chevron), fill)
+
   def _draw_lead_indicator(self):
     offset = self._draw_offset()
-    for lead in (*self._lead_bars, self._stop_point):
-      draw_polygon(self._rect, lead.bar + offset, rl.Color(255, 255, 255, int(255 * lead.fade_filter.x)))
+    # 정지 지점 막대는 그대로
+    sp = self._stop_point
+    if sp.bar.size:
+      draw_polygon(self._rect, sp.bar + offset, rl.Color(255, 255, 255, int(255 * sp.fade_filter.x)))
+    # 준파일럿: 앞차는 세모 (평소 흰색, 롱컨 작동 중 파란색), 끼어드는 차는 밝은 회색 세모
+    long_on = getattr(self, "_jp_long_active", False)
+    lead_rgb = (40, 140, 255) if long_on else (255, 255, 255)
+    for i, lead in enumerate(self._lead_bars):
+      if not lead.bar.size or lead.fade_filter.x < 0.02 or not np.isfinite(lead.bar).all():
+        continue
+      a = int(255 * min(1.0, lead.fade_filter.x / 0.8))
+      rgb = lead_rgb if i == 0 else (195, 195, 195)
+      self._draw_chevron(*self._chevron(lead.bar, offset), rl.Color(*rgb, a))
+    lead = self._lead_bars[0]
+    dist = getattr(self, "_jp_lead_dist", None)
+    if dist is not None and lead.fade_filter.x > 0.05 and lead.bar.size and np.isfinite(lead.bar).all():
+      pos = lead.bar[[1, 2]].mean(axis=0) + offset
+      text = f"{dist:.0f}m"
+      font = gui_app.font(FontWeight.SEMI_BOLD)
+      size = measure_text_cached(font, text, 26)
+      a = int(255 * min(1.0, lead.fade_filter.x / 0.8))
+      p = rl.Vector2(pos[0] - size.x / 2, pos[1] + 4)
+      # 거리 글자는 흰색 + 그림자 (파란 세모·초록 경로 위에서도 잘 보이게)
+      rl.draw_text_ex(font, text, rl.Vector2(p.x + 2, p.y + 2), 26, 0, rl.Color(0, 0, 0, int(a * 0.8)))
+      rl.draw_text_ex(font, text, p, 26, 0, rl.Color(255, 255, 255, a))

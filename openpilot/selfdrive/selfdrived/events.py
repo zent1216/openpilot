@@ -377,7 +377,12 @@ def longitudinal_maneuver_alert(CP: car.CarParams, CS: car.CarState, sm: messagi
                Priority.LOW, VisualAlert.none, audible_alert, 0.2)
 
 
+JP_GAP_NOW = [0]  # 준파일럿: selfdrived가 넣어 주는 차간거리 4단계 (0이면 원래 3단계)
+
+
 def personality_changed_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  if JP_GAP_NOW[0]:
+    return NormalPermanentAlert(f"Following Distance: {JP_GAP_NOW[0]}", duration=1.5)
   personality = str(personality).title()
   return NormalPermanentAlert(f"Driving Personality: {personality}", duration=1.5)
 
@@ -1016,6 +1021,22 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.personalityChanged: {
     ET.WARNING: personality_changed_alert,
+  },
+
+  # 준파일럿 롱컨: 이미 켜진 상태(조향만)에서 크루즈만 켜고 끌 때도 오파 켜짐·꺼짐 소리
+  EventName.junpilotLongEngage: {
+    ET.WARNING: EngagementAlert(AudibleAlert.engage),
+  },
+  EventName.junpilotLongDisengage: {
+    ET.WARNING: EngagementAlert(AudibleAlert.disengage),
+  },
+  # 준파일럿 (PV5): 오파 조향 한계(핸들 120도)를 넘는 급커브 미리 알림. 살짝 돌리면 바로 핸들을 넘겨줌
+  EventName.junpilotSharpCurve: {
+    ET.WARNING: Alert(
+      "Sharp Curve Ahead",
+      "Steer by hand",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.steerRequired, AudibleAlert.prompt, .2),
   },
 
   EventName.userBookmark: {

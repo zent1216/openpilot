@@ -153,6 +153,7 @@ class Car:
     self.v_cruise_helper = VCruiseHelper(self.CP)
 
     self.is_metric = self.params.get_bool("IsMetric")
+    self.jp_follow_cam_speed = self.CP.carFingerprint == "KIA_PV5" and self.CP.openpilotLongitudinalControl
     self.initial_cruise_speed = self.params.get("InitialCruiseSpeedKph", return_default=True)
 
     # card is driven by can recv, expected at 100Hz
@@ -182,9 +183,22 @@ class Car:
       self.can_log_mono_time = messaging.log_from_bytes(can_strs[0]).logMonoTime
 
     self.v_cruise_helper.update_v_cruise(CS, self.sm['carControl'].enabled, self.is_metric)
+    # 준파일럿: 처음 켤 때 설정속도 = 지금 속도와 도로 제한속도 중 큰 값 (도로 제한속도를 모르면 기본 시작속도)
+    road_kph = round(getattr(self.CS_prev, "junpilotRoadLimit", 0.0) * 3.6)
+    init_kph = min(road_kph, 80) if road_kph > 0 else self.initial_cruise_speed  # 80: PV5 롱컨 시험 최고 속도
     if self.sm['carControl'].enabled and not self.CC_prev.enabled:
       # Use CarState w/ buttons from the step selfdrived enables on
-      self.v_cruise_helper.initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)
+      self.v_cruise_helper.initialize_v_cruise(self.CS_prev, init_kph)
+    elif (self.CP.openpilotLongitudinalControl and self.sm['carControl'].enabled and self.CC_prev.enabled and
+          self.sm['carControl'].longActive and not self.CC_prev.longActive and not self.CS_prev.gasPressed):
+      # 준파일럿: 조향만(LFA) → SET/RES로 롱컨 시작할 때 크루즈 속도를 지금 속도부터 (가속 페달 뗀 경우는 제외)
+      self.v_cruise_helper.initialize_v_cruise(self.CS_prev, init_kph)
+
+    # 준파일럿 (PV5 롱컨): 설정속도는 순정(카메라)이 버튼으로 관리하는 값을 그대로 씀 = 계기판 숫자와 항상 같음
+    if self.jp_follow_cam_speed and CS.cruiseState.speed > 0:
+      cam_kph = float(round(CS.cruiseState.speed * 3.6))
+      h = self.v_cruise_helper
+      h.v_cruise_kph = h.v_cruise_cluster_kph = h.v_cruise_kph_last = cam_kph
 
     # TODO: mirror the carState.cruiseState struct?
     CS.vCruise = float(self.v_cruise_helper.v_cruise_kph)

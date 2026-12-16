@@ -13,11 +13,21 @@ EventName = log.OnroadEvent.EventName
 NetworkLocation = structs.CarParams.NetworkLocation
 
 
+JP_LONG_TEST_MAX = 110. / 3.6  # 준파일럿: PV5 롱컨 시험 최고 속도 (m/s)
+
+
 class CarEvents:
   def __init__(self, CP: structs.CarParams):
     self.CP = CP
 
     self.steering_unpressed = 0
+    # 준파일럿: 조향만 단독(LFA 버튼). 브레이크·크루즈 해제에도 조향 유지
+    self.lat_only_capable = CP.carFingerprint == "KIA_PV5"
+    self.lat_only = False
+    self.lat_only_frames = 0
+    self.jp_cam_off_frames = 0
+    self.jp_btn_wait = 0
+    self.jp_ok_resume = False  # 준파일럿: 일시정지/재개 버튼을 순정 일시정지 중에 눌렀음
     self.low_speed_alert = False
     self.no_steer_warning = False
     self.silent_steer_warning = True
@@ -26,7 +36,7 @@ class CarEvents:
     if self.CP.brand in ('body', 'mock'):
       return Events()
 
-    events = self.create_common_events(CS, CS_prev)
+    events = self.create_common_events(CS, CS_prev, CC)
 
     if self.CP.brand == 'chrysler':
       # Low speed steer alert hysteresis logic
@@ -93,7 +103,60 @@ class CarEvents:
 
     return events
 
-  def create_common_events(self, CS: structs.CarState, CS_prev: car.CarState):
+  def _update_lat_only(self, CS, CC, events) -> None:
+    """준파일럿: LFA 버튼으로 조향만 켜고 끈다. 크루즈가 켜질 때도 조향만 모드로 들어가 브레이크·해제에도 조향 유지."""
+    enabled = bool(getattr(CC, "enabled", False))
+    self.lat_only_frames += 1
+    for b in CS.buttonEvents:
+      if b.type == ButtonType.lkas and b.pressed:
+        if enabled:
+          self.lat_only = False
+          events.add(EventName.buttonCancel)
+        else:
+          self.lat_only = True
+          self.lat_only_frames = 0
+          events.add(EventName.buttonEnable)
+    if CS.cruiseState.enabled:
+      self.lat_only = True
+      self.lat_only_frames = 0
+    if self.CP.openpilotLongitudinalControl:
+      # 롱컨: 켜고 끄는 건 순정(카메라) 크루즈를 그대로 따라감 → 계기판 크루즈 표시와 항상 같음.
+      # 버튼(크루즈·SET·RES·취소)은 카메라가 순정과 똑같이 처리하고, 오파는 그 결과만 봄.
+      cam = bool(getattr(CS, "junpilotCamCruise", False))
+      cruise_btn_up = any(b.type in (ButtonType.mainCruise, ButtonType.accelCruise, ButtonType.decelCruise,
+                                     ButtonType.setCruise, ButtonType.resumeCruise) and not b.pressed for b in CS.buttonEvents)
+      # 크루즈 일시정지/재개 버튼(가운데, 취소 자리): 순정이 일시정지일 때 누르면 순정이 다시 켜짐 → 오파도 같이 켬.
+      # 순정이 켜져 있을 때 누르면 일시정지라서 켜지 않음 (판다도 누를 때 순정 상태로 똑같이 판단)
+      for b in CS.buttonEvents:
+        if b.type == ButtonType.cancel and b.pressed:
+          self.jp_ok_resume = not cam and bool(getattr(CS.cruiseState, "available", False))
+      ok_up = any(b.type == ButtonType.cancel and not b.pressed for b in CS.buttonEvents) and self.jp_ok_resume
+      if any(b.type == ButtonType.cancel and not b.pressed for b in CS.buttonEvents):
+        self.jp_ok_resume = False
+      cruise_btn_up = cruise_btn_up or ok_up
+      # 버튼을 뗀 뒤 1초 안에 순정 크루즈가 켜져 있으면 켬 (판다도 버튼을 뗄 때 허용하므로 그 뒤에 켜야 함)
+      self.jp_btn_wait = int(1.0 / DT_CTRL) if cruise_btn_up else max(self.jp_btn_wait - 1, 0)
+      if cam and self.jp_btn_wait > 0:
+        self.jp_btn_wait = 0
+        if not enabled:
+          self.lat_only = False
+          events.add(EventName.buttonEnable)
+        elif self.lat_only:
+          self.lat_only = False
+          events.add(EventName.junpilotLongEngage)
+      self.jp_cam_off_frames = 0 if cam else self.jp_cam_off_frames + 1
+      if enabled and not self.lat_only and (CS.brakePressed or self.jp_cam_off_frames > int(0.2 / DT_CTRL)):
+        # 브레이크(바로) 또는 순정 크루즈가 꺼지거나 멈춤 → 롱컨만 끄고 조향은 유지
+        self.lat_only = True
+        self.lat_only_frames = 0
+        events.add(EventName.junpilotLongDisengage)
+      if enabled and self.lat_only:
+        events.add(EventName.gasPressedOverride)  # 가속·감속은 안 함 (overrideLongitudinal)
+    # 다른 이유로 꺼졌으면 상태 정리 (켜는 순간 1초는 기다림)
+    if self.lat_only and not enabled and self.lat_only_frames > int(1.0 / DT_CTRL):
+      self.lat_only = False
+
+  def create_common_events(self, CS: structs.CarState, CS_prev: car.CarState, CC=None):
     events = Events()
 
     CI = interfaces[self.CP.carFingerprint]
@@ -107,8 +170,19 @@ class CarEvents:
       events.add(EventName.doorOpen)
     if CS.seatbeltUnlatched:
       events.add(EventName.seatbeltNotLatched)
-    if CS.gearShifter != GearShifter.drive and CS.gearShifter not in CI.DRIVABLE_GEARS:
+    # 준파일럿: 인게이지 중 P·N단에 넣으면 경고 없이 조용히 해제 (매번 '기어 D 아님' 경고가 거슬림)
+    park_off = self.lat_only_capable and CS.gearShifter in (GearShifter.park, GearShifter.neutral) and bool(getattr(CC, "enabled", False))
+    if park_off:
+      self.lat_only = False
+      events.add(EventName.buttonCancel)
+    elif CS.gearShifter != GearShifter.drive and CS.gearShifter not in CI.DRIVABLE_GEARS:
       events.add(EventName.wrongGear)
+    # 준파일럿 PV5 롱컨 시험: 110km/h까지만. 넘으면 경고, 115km/h 넘게 켜져 있으면 해제
+    if self.lat_only_capable and self.CP.openpilotLongitudinalControl and not self.lat_only:
+      if CS.vEgo > JP_LONG_TEST_MAX + 5. / 3.6 and bool(getattr(CC, "enabled", False)):
+        events.add(EventName.cruiseDisabled)
+      elif CS.vEgo > JP_LONG_TEST_MAX:
+        events.add(EventName.speedTooHigh)
     if CS.gearShifter == GearShifter.reverse:
       events.add(EventName.reverseGear)
     if not CS.cruiseState.available:
@@ -149,14 +223,15 @@ class CarEvents:
       events.add(EventName.invalidLkasSetting)
     if CS.lowSpeedAlert:
       events.add(EventName.belowSteerSpeed)
-    if CS.buttonEnable:
+    jp_cam_follow = self.lat_only_capable and self.CP.openpilotLongitudinalControl
+    if CS.buttonEnable and not jp_cam_follow:
       events.add(EventName.buttonEnable)
 
     # Handle cancel button presses
     for b in CS.buttonEvents:
       # Disable on rising and falling edge of cancel for both stock and OP long
       # TODO: only check the cancel button with openpilot longitudinal on all brands to match panda safety
-      if b.type == ButtonType.cancel and (allow_button_cancel or not self.CP.pcmCruise):
+      if b.type == ButtonType.cancel and (allow_button_cancel or not self.CP.pcmCruise) and not jp_cam_follow:
         events.add(EventName.buttonCancel)
 
     # Handle permanent and temporary steering faults
@@ -181,10 +256,12 @@ class CarEvents:
 
     # we engage when pcm is active (rising edge)
     # enabling can optionally be blocked by the car interface
+    if self.lat_only_capable:
+      self._update_lat_only(CS, CC, events)
     if pcm_enable:
       if CS.cruiseState.enabled and not CS_prev.cruiseState.enabled and not CS.blockPcmEnable:
         events.add(EventName.pcmEnable)
-      elif not CS.cruiseState.enabled:
+      elif not CS.cruiseState.enabled and not self.lat_only:
         events.add(EventName.pcmDisable)
 
     return events

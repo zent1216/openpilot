@@ -15,6 +15,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDX
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
+from openpilot.junpilot import long_safety
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -33,6 +34,8 @@ def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_
 
 class LongitudinalPlanner:
   def __init__(self, CP, init_v=0.0, init_a=0.0, dt=DT_MDL):
+    self.jp_decel = 1
+    self.jp_decel_frame = 0
     self.CP = CP
     self.mpc = LongitudinalMpc(dt=dt)
     self.fcw = False
@@ -49,12 +52,32 @@ class LongitudinalPlanner:
     self.a_desired_trajectory = np.zeros(CONTROL_N)
     self.j_desired_trajectory = np.zeros(CONTROL_N)
 
+  def _jp_cluster_ratio(self) -> float:
+    self._jp_cal_n = getattr(self, "_jp_cal_n", 0) - 1
+    if self._jp_cal_n <= 0:
+      self._jp_cal_n = 100
+      try:
+        from openpilot.junpilot.store import get_settings
+        from openpilot.junpilot.speed import cluster_ratio
+        self._jp_cal = cluster_ratio(get_settings())
+      except Exception:
+        self._jp_cal = 1.0
+    return getattr(self, "_jp_cal", 1.0)
+
   def update(self, sm):
     v_ego = sm['carState'].vEgo
     personality = sm['selfdriveState'].personality
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
     a_cruise_min = A_CRUISE_MIN
+    # 준파일럿: 설정속도는 계기판 숫자 → 실제 속도로 (PV5 계기판은 실제보다 약 3~5% 높게 보임, 12/15)
+    if self.CP.openpilotLongitudinalControl and v_cruise_kph < V_CRUISE_MAX:
+      v_cruise /= self._jp_cluster_ratio()
+    # 준파일럿 롱컨: 제한속도·과속카메라·구간단속·끼어들기 목표(controlsd 계산)를 크루즈 속도 상한으로.
+    # 1.0은 속도를 모델이 정하고(신호·커브·흐름) 설정속도는 '넘지 않을 최대'라, 이 상한도 '넘지 않을 최대'로만 쓰임
+    jp_target = float(getattr(sm['carControl'].cruiseControl, "junpilotTargetSpeed", 0.0))
+    if jp_target > 0:
+      v_cruise = min(v_cruise, jp_target / (self._jp_cluster_ratio() if self.CP.openpilotLongitudinalControl else 1.0))
     if sm['controlsState'].forceDecel:
       v_cruise = 0.0
       a_cruise_min = A_FORCE_DECEL_MIN
@@ -81,12 +104,24 @@ class LongitudinalPlanner:
     prev_accel_constraint = not (reset_state or sm['carState'].standstill)
 
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
+    if self.jp_decel_frame % 100 == 0:  # 1초마다 설정 읽기
+      try:
+        from openpilot.junpilot import store
+        self.jp_decel = int(store.get_settings().get("long_decel", 0))
+      except Exception:
+        self.jp_decel = 1
+      try:
+        self.mpc.jp_night = long_safety.is_night()
+      except Exception:
+        self.mpc.jp_night = False
+    self.jp_decel_frame += 1
+    jp_gap = int(getattr(sm['selfdriveState'], "junpilotGap", 0))
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
-      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality)
+      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality, jp_gap=jp_gap, jp_decel=self.jp_decel)
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
-      self.mpc.update(None, sm['radarState'], personality=personality)
+      self.mpc.update(None, sm['radarState'], personality=personality, jp_gap=jp_gap, jp_decel=self.jp_decel)
 
     self.v_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.v_solution)
     self.a_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.a_solution)
@@ -118,6 +153,17 @@ class LongitudinalPlanner:
                   (output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e)]
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
+    # 준파일럿: 앞차보다 빠르거나 비슷한데 이미 가까우면 더 가속하지 않음 (감속은 그대로)
+    if self.CP.openpilotLongitudinalControl and jp_gap:
+      lead = sm['radarState'].leadOne
+      output_a_target = long_safety.cap_accel_toward_lead(float(output_a_target), v_ego, bool(lead.present), float(lead.dRel),
+                                                          float(lead.vLead), self.mpc.t_follow_eff)
+      # 가까운 앞차가 갑자기 사라지면 1.5초는 가속하지 않음 (순정 카메라가 아직 그 차를 보고 세게 제동하는 경우)
+      if not hasattr(self, "jp_lead_loss"):
+        self.jp_lead_loss = long_safety.LeadLossHold()
+      cap = self.jp_lead_loss.update(DT_MDL, bool(lead.present), float(lead.dRel))
+      if cap is not None:
+        output_a_target = min(output_a_target, cap)
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 

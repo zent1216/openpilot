@@ -141,6 +141,9 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     locationdPermanentErrorDEPRECATED @86;
     paramsdPermanentErrorDEPRECATED @88;
     actuatorsApiUnavailableDEPRECATED @89;
+    junpilotLongEngage @107;    # 준파일럿: 조향만 중 SET/RES로 롱컨 시작 (켜짐 소리)
+    junpilotLongDisengage @108; # 준파일럿: 브레이크로 롱컨만 꺼짐 (꺼짐 소리, 조향은 유지)
+    junpilotSharpCurve @109;    # 준파일럿: 핸들 한계(120도)를 넘는 급커브가 앞에 있음 → 직접 돌리라고 알림
   }
 }
 
@@ -829,6 +832,7 @@ struct SelfdriveState {
 
   # configurable driving settings
   personality @11 :LongitudinalPersonality;
+  junpilotGap @14 :UInt8;  # 준파일럿: 롱컨 차간거리 1~4단계 (순정처럼 4단계, 0이면 원래 3단계 성향 사용)
 
   enum AudibleAlert {
     none @0;

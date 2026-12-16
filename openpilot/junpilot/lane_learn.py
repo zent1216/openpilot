@@ -1,0 +1,261 @@
+"""준파일럿: 차로 가운데 학습 (12/15 새로 설계).
+
+목표는 하나: 직진이든 커브든 차가 차로 정중앙으로 가는 것. 핸들을 몇 도 꺾었는지는 보지 않는다.
+
+1) 상황 나누기: 직진 / 왼쪽·오른쪽 커브(완만·보통·급함) × 속도(40 아래, 40~70, 70 위) = 21칸
+2) 오파가 스스로 갈 때도 계속 본다: 차로 가운데에서 얼마나, 어느 쪽으로 벗어나는지(조금 앞을 내다본 위치 포함)
+3) 칸마다 '가운데로 가려면 더해야 할 옆 가속도'를 천천히 쌓아서 기억하고(다음 주행에도 씀), 그 칸에 들어가면 바로 쓴다
+4) 운전자가 핸들을 잡으면: 잡기 직전 1.5초 동안 차가 가운데에서 크게 벗어나 있었으면 그 칸을 '위험했던 곳'으로 보고 한 번에 크게 고친다
+5) 스스로 검사: 보정을 쓰기 시작한 뒤 오히려 가운데에서 더 벗어나면 그 칸 값을 절반으로 줄이고 배우는 속도도 낮춘다
+6) 안전: 보정 크기 상한, 바뀌는 속도 상한, 차선이 흐리거나 깜빡이·차선 변경·저속이면 쌓지 않고 천천히 0으로
+
+부호 (오파 규칙, 12/15 실차 로그로 확인): 차선 y + = 오른쪽, 곡률 + = 오른쪽으로 도는 것
+(controlsd: curvature = -VM(조향각), 조향각 + = 왼쪽). 위치 오차 + = 차가 가운데보다 오른쪽.
+칸에 기억하는 보정 가속도(c, acc) + = 왼쪽으로 미는 것 → 오파에 넘기는 곡률은 -acc/v².
+"""
+import math
+from collections import deque
+
+# 상황 칸
+CURV_EDGES = (0.002, 0.006, 0.015)   # 1/m. 반경 약 500m 아래부터 커브, 167m·67m 경계
+SPEED_EDGES = (40 / 3.6, 70 / 3.6)
+
+# 학습·제어 값
+MIN_V = 25 / 3.6          # 이 속도 아래에서는 쌓지 않음
+MIN_PROB = 0.6            # 양쪽 차선 확신도
+WIDTH = (2.5, 4.6)        # 차로 폭 (m)
+PREVIEW_T = 0.6           # 앞을 내다보는 시간 (초): 커브에서 안쪽으로 파고드는 걸 미리 봄
+PREVIEW_X = (5.0, 25.0)   # 내다보는 거리 범위 (m)
+TAU = 0.8                 # 위치 평균 시간 (초)
+KP = 0.30                 # (m/s²)/m: 지금 벗어난 만큼 바로 되돌리는 몫 (10cm → 0.03)
+KI = 0.05                 # (m/s²)/(m·s): 칸에 쌓는 속도 (30cm 벗어난 채 20초 → 0.3)
+KI_CURVE = 0.15           # 커브 칸은 한 번 지나는 시간이 짧아 3배 빠르게 (12/15 로그: 오른쪽 커브에서 안쪽 50~77cm)
+C_MAX = 0.8               # 칸에 기억하는 보정 상한 (m/s²)
+A_MAX = 1.0               # 전체 보정 상한 (m/s²)
+A_RATE = 0.5             # 보정 변화 상한 (m/s² / 초): 커브에 들어갈 때 기억한 값으로 2초 안에
+K_MAX = 0.004             # 더하는 곡률 상한 (1/m). 0.002면 50km/h에서 0.4m/s²밖에 못 밀어 커브에서 부족했음
+MAX_JUMP = 0.6            # 위치가 한 번에 이만큼 튀면(차선 변경·합류·차선 오인식) 무시
+HOLD = 1.5                # 조건이 깨져도 이만큼은 보정 유지
+DECAY = 0.5               # 그 뒤 보정이 0으로 돌아가는 속도 (m/s² / 초)
+PRESS_DECAY = 2.0         # 운전자가 핸들을 잡으면 보정을 이 속도로 바로 뺀다 (12/15 20:40 좌회전 때 핸들이 버팀)
+TURN_CURV = 0.02          # 1/m (반경 50m). 이보다 급한 곳(교차로 회전·램프)은 차선 기준 보정을 하지 않는다
+# 운전자가 핸들을 잡았을 때
+PRESS_LOOKBACK = 1.5      # 초
+PRESS_MIN_ERR = 0.20      # m, 잡기 직전 평균 오차가 이보다 크면 '오파가 가운데를 못 잡은 곳'
+PRESS_GAIN = 0.5          # 한 번에 칸에 더하는 양 (m/s² / m): 40cm → 0.2
+PRESS_COOLDOWN = 3.0      # 같은 잡기를 여러 번 세지 않게
+# 스스로 검사
+CHECK_MIN = 3000          # 이만큼(100Hz로 30초) 쌓여야 비교
+CHECK_APPLY = 0.05        # 칸 보정이 이보다 크면 '쓰는 중'
+CHECK_WORSE = 1.15        # 쓰는 중 평균 오차가 기준의 이만큼 넘게 커지면
+CHECK_MARGIN = 0.03       # m
+GAIN_MIN = 0.25
+
+VERSION = 2  # 12/15 부호 수정: 1로 쌓인 값은 반대로 밀던 중에 배운 값이라 버림
+
+
+def bin_key(curv: float, v: float) -> str:
+  """상황 칸 이름. 예: S1(직진, 40~70), L3s2(왼쪽 급커브, 70 위)."""
+  si = sum(v >= e for e in SPEED_EDGES)
+  a = abs(curv)
+  if a < CURV_EDGES[0]:
+    return f"S{si}"
+  ci = 1 + sum(a >= e for e in CURV_EDGES[1:])
+  return f"{'R' if curv > 0 else 'L'}{ci}s{si}"  # 오파 곡률 + = 오른쪽 커브
+
+
+def bin_name(key: str) -> str:
+  speed = ["40km/h 아래", "40~70km/h", "70km/h 위"]
+  if key[0] == "S":
+    return f"직진 {speed[int(key[1])]}"
+  side = "왼쪽" if key[0] == "L" else "오른쪽"
+  sharp = ["", "완만한", "보통", "급한"][int(key[1])]
+  return f"{side} {sharp} 커브 {speed[int(key.split('s')[1])]}"
+
+
+def _y_at(xs, ys, x: float) -> float:
+  """차선 점들(x 앞쪽 거리, y 오른쪽 +)에서 x 지점의 y. 점이 없으면 nan."""
+  n = min(len(xs), len(ys))
+  if n == 0:
+    return math.nan
+  if n == 1 or x <= xs[0]:
+    return float(ys[0])
+  for i in range(1, n):
+    if xs[i] >= x:
+      x0, x1 = xs[i - 1], xs[i]
+      t = 0.0 if x1 == x0 else (x - x0) / (x1 - x0)
+      return float(ys[i - 1] + t * (ys[i] - ys[i - 1]))
+  return float(ys[n - 1])
+
+
+def lane_error(left_x, left_y, right_x, right_y, v: float) -> tuple[float, float]:
+  """(위치 오차 m, 차로 폭 m). 오차는 지금 위치와 조금 앞 위치의 평균, + = 차가 가운데보다 오른쪽."""
+  xp = min(max(v * PREVIEW_T, PREVIEW_X[0]), PREVIEW_X[1])
+  l0, r0 = _y_at(left_x, left_y, 0.0), _y_at(right_x, right_y, 0.0)
+  lp, rp = _y_at(left_x, left_y, xp), _y_at(right_x, right_y, xp)
+  e0 = -(l0 + r0) / 2.0
+  ep = -(lp + rp) / 2.0
+  return 0.5 * (e0 + ep), r0 - l0
+
+
+def _new_bin() -> dict:
+  # c: 기억한 보정(m/s²), g: 배우는 속도 배율, n: 쌓인 시간(프레임)
+  # base_*: 보정을 거의 안 쓸 때 오차, use_*: 보정을 쓰는 중 오차 (스스로 검사용)
+  return {"c": 0.0, "g": 1.0, "n": 0, "press": 0, "cut": 0,
+          "base_n": 0, "base_abs": 0.0, "use_n": 0, "use_abs": 0.0, "err_sum": 0.0}
+
+
+class LaneLearn:
+  def __init__(self, data: dict | None = None):
+    self.bins: dict[str, dict] = {}
+    if isinstance(data, dict) and data.get("v") == VERSION and isinstance(data.get("bins"), dict):
+      for k, b in data["bins"].items():
+        nb = _new_bin()
+        nb.update({kk: b[kk] for kk in nb if kk in b})
+        self.bins[k] = nb
+    self.acc = 0.0
+    self.err_f: float | None = None
+    self.bad_t = 0.0
+    self.hist: deque = deque()      # (t, key, err) 핸들 잡기 직전 상황 보기용
+    self.t = 0.0
+    self.press_prev = False
+    self.press_cool = 0.0
+    self.key = ""
+    self.dirty = False
+
+  def to_dict(self) -> dict:
+    return {"v": VERSION, "bins": self.bins}
+
+  def reset_bins(self):
+    self.bins = {}
+    self.dirty = True
+
+  def _toward(self, target: float, dt: float):
+    step = A_RATE * dt
+    self.acc += min(max(target - self.acc, -step), step)
+
+  def _bin(self, key: str) -> dict:
+    b = self.bins.get(key)
+    if b is None:
+      b = self.bins[key] = _new_bin()
+    return b
+
+  def _on_press(self):
+    """운전자가 핸들을 잡은 순간: 직전 1.5초에 크게 벗어나 있던 칸을 한 번에 고친다."""
+    if self.press_cool > 0.0 or not self.hist:
+      return
+    t0 = self.t - PRESS_LOOKBACK
+    rec = [(k, e) for (t, k, e) in self.hist if t >= t0]
+    if len(rec) < 20:
+      return
+    keys = {}
+    for k, e in rec:
+      keys.setdefault(k, []).append(e)
+    key, errs = max(keys.items(), key=lambda kv: len(kv[1]))
+    mean = sum(errs) / len(errs)
+    if abs(mean) < PRESS_MIN_ERR:
+      return
+    b = self._bin(key)
+    b["c"] = min(max(b["c"] + PRESS_GAIN * mean * b["g"], -C_MAX), C_MAX)
+    b["press"] += 1
+    self.press_cool = PRESS_COOLDOWN
+    self.dirty = True
+
+  def _check(self, b: dict, err: float):
+    """스스로 검사: 보정을 쓰는 중인데 오히려 가운데에서 더 벗어나면 줄인다."""
+    if abs(b["c"]) < CHECK_APPLY:
+      b["base_n"] += 1
+      b["base_abs"] += (abs(err) - b["base_abs"]) / min(b["base_n"], CHECK_MIN)
+      return
+    b["use_n"] += 1
+    b["use_abs"] += (abs(err) - b["use_abs"]) / min(b["use_n"], CHECK_MIN)
+    if b["base_n"] >= CHECK_MIN and b["use_n"] >= CHECK_MIN and b["use_abs"] > b["base_abs"] * CHECK_WORSE + CHECK_MARGIN:
+      b["c"] *= 0.5
+      b["g"] = max(b["g"] * 0.5, GAIN_MIN)
+      b["cut"] += 1
+      b["use_n"] = 0
+      b["use_abs"] = 0.0
+
+  def update(self, dt: float, v: float, active: bool, enabled: bool, model_curv: float,
+             left_x, left_y, right_x, right_y, left_p: float, right_p: float,
+             blinker: bool, lane_change: bool, pressed: bool) -> float:
+    """더할 곡률(1/m, 오파 규칙: + 오른쪽)."""
+    self.t += dt
+    self.press_cool = max(self.press_cool - dt, 0.0)
+    if not active or not enabled:
+      self.acc, self.err_f, self.bad_t = 0.0, None, 0.0
+      self.hist.clear()
+      self.press_prev = pressed
+      return 0.0
+
+    err, width = lane_error(left_x, left_y, right_x, right_y, v)
+    key = bin_key(model_curv, v)
+    self.key = key
+    lines_ok = (left_p >= MIN_PROB and right_p >= MIN_PROB and math.isfinite(err) and WIDTH[0] <= width <= WIDTH[1]
+                and (self.err_f is None or abs(err - self.err_f) <= MAX_JUMP))
+
+    # 운전자가 핸들을 잡는 순간 (직전 상황으로 판단)
+    turning = abs(model_curv) > TURN_CURV
+    if pressed and not self.press_prev and not blinker and not lane_change and not turning:
+      self._on_press()
+    self.press_prev = pressed
+
+    good = lines_ok and v >= MIN_V and not blinker and not lane_change and not pressed and not turning
+    if lines_ok and v >= MIN_V and not blinker and not lane_change and not turning:
+      self.hist.append((self.t, key, err))
+    while self.hist and self.hist[0][0] < self.t - PRESS_LOOKBACK - 0.5:
+      self.hist.popleft()
+
+    if good:
+      self.bad_t = 0.0
+      a = min(dt / TAU, 1.0)
+      self.err_f = err if self.err_f is None else self.err_f + a * (err - self.err_f)
+      b = self._bin(key)
+      ki = KI if key[0] == "S" else KI_CURVE
+      b["c"] = min(max(b["c"] + ki * b["g"] * self.err_f * dt, -C_MAX), C_MAX)
+      b["n"] += 1
+      b["err_sum"] += err
+      self._check(b, err)
+      self.dirty = True
+      self._toward(min(max(b["c"] + KP * self.err_f, -A_MAX), A_MAX), dt)
+    elif pressed or turning:
+      # 운전자가 핸들을 잡거나 급하게 도는 중이면 보정을 바로 뺀다 (운전자와 다투지 않게)
+      self.err_f = None
+      self.bad_t = HOLD
+      step = PRESS_DECAY * dt
+      self.acc += min(max(-self.acc, -step), step)
+    else:
+      self.bad_t += dt
+      if self.bad_t >= HOLD:
+        self.err_f = None
+        # 차선이 흐리거나 깜빡이·차선 변경·저속: 위치를 확인할 수 없으니 보정을 천천히 0으로
+        step = DECAY * dt
+        self.acc += min(max(-self.acc, -step), step)
+
+    vv = max(v, 5.0)
+    return min(max(-self.acc / (vv * vv), -K_MAX), K_MAX)  # acc + = 왼쪽으로 → 오파 곡률은 음수
+
+  def stats(self) -> list[dict]:
+    """관리 화면용: 칸마다 평균 위치·기억한 보정·잡은 횟수."""
+    out = []
+    for k in sorted(self.bins):
+      b = self.bins[k]
+      if b["n"] < 500:
+        continue
+      out.append({"key": k, "name": bin_name(k), "sec": round(b["n"] / 100), "c": round(b["c"], 3),
+                  "pos_cm": round(b["err_sum"] / b["n"] * 100, 1),
+                  "now_cm": round((b["use_abs"] if b["use_n"] else b["base_abs"]) * 100, 1),
+                  "press": b["press"], "cut": b["cut"]})
+    return out
+
+
+def describe(data: dict | None, enabled: bool) -> str:
+  if not enabled:
+    return "꺼져 있어요."
+  rows = LaneLearn(data).stats()
+  if not rows:
+    return "배우는 중이에요. 차선이 또렷한 길을 몇 분 달리면 상황별 결과가 보여요."
+  worst = max(rows, key=lambda r: r["now_cm"])
+  presses = sum(r["press"] for r in rows)
+  return (f"{len(rows)}가지 상황을 배웠어요. 가운데에서 가장 많이 벗어나는 곳: {worst['name']} 평균 {worst['now_cm']:.0f}cm"
+          + (f" · 핸들로 고친 {presses}번을 반영했어요" if presses else ""))

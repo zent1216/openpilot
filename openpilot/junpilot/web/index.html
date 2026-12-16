@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>준파일럿</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --text:#e8eaee; --dim:#8b92a0; --acc:#3d8bff; --ok:#3ecf8e; --bad:#ff5d5d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; }
+  header { position:sticky; top:0; background:var(--bg); padding:14px 16px 0; z-index:2; }
+  h1 { margin:0 0 10px; font-size:20px; letter-spacing:-.3px; }
+  h1 b { color:var(--acc); }
+  nav { display:flex; gap:6px; border-bottom:1px solid var(--line); }
+  nav button { flex:1; background:none; border:0; color:var(--dim); padding:10px 0; font-size:15px; border-bottom:2px solid transparent; }
+  nav button.on { color:var(--text); border-color:var(--acc); }
+  main { padding:14px 16px 40px; max-width:720px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  .card h2 { font-size:14px; color:var(--dim); margin:0 0 10px; font-weight:600; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:8px 0; border-top:1px solid var(--line); }
+  .row:first-of-type { border-top:0; }
+  .k { color:var(--dim); } .v { text-align:right; word-break:break-all; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; background:#2a2f3a; color:var(--dim); }
+  .pill.ok { background:#163a2b; color:var(--ok); } .pill.bad { background:#3d1c1c; color:var(--bad); } .pill.acc { background:#3d2616; color:var(--acc); }
+  button.b { background:var(--acc); color:#fff; border:0; border-radius:10px; padding:11px 14px; font-weight:700; font-size:15px; width:100%; }
+  button.b.ghost { background:#262a33; color:var(--text); font-weight:600; }
+  button.b.danger { background:#c8392f; color:#fff; font-weight:700; }
+  button.b:disabled { opacity:.45; }
+  input, select, textarea { width:100%; background:#0f1115; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px; font-size:16px; }
+  label.t { display:block; color:var(--dim); font-size:13px; margin:10px 0 4px; }
+  .sw { position:relative; width:46px; height:28px; flex:none; }
+  .sw input { opacity:0; width:0; height:0; }
+  .sw span { position:absolute; inset:0; background:#333845; border-radius:99px; transition:.15s; }
+  .sw span:before { content:""; position:absolute; width:22px; height:22px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.15s; }
+  .sw input:checked + span { background:var(--acc); } .sw input:checked + span:before { transform:translateX(18px); }
+  .msg { padding:10px 12px; border-radius:8px; margin-bottom:12px; font-size:14px; }
+  .msg.err { background:#3d1c1c; color:#ffb3b3; } .msg.ok { background:#163a2b; color:#9ff0c9; } .msg.info { background:#262a33; color:var(--dim); }
+  .route { padding:10px 0; border-top:1px solid var(--line); }
+  .route a { color: var(--acc, #3d8bff); text-decoration: none; font-weight: 700; }
+  .route:first-of-type { border-top:0; }
+  .route .top { display:flex; justify-content:space-between; gap:8px; }
+  .route .name { font-family:ui-monospace, monospace; font-size:13px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+  .bar { height:8px; background:#262a33; border-radius:99px; overflow:hidden; margin:8px 0; }
+  .bar i { display:block; height:100%; background:var(--acc); width:0; transition:width .3s; }
+  .code { font-size:32px; letter-spacing:10px; text-align:center; font-family:ui-monospace, monospace; }
+  .hidden { display:none !important; }
+  small { color:var(--dim); }
+  .fw { font-family:ui-monospace, monospace; font-size:12px; color:var(--dim); white-space:pre-wrap; word-break:break-all; }
+.setting{border-bottom:1px solid var(--line,#2a2e38);padding-bottom:10px;margin-bottom:4px}
+.help{font-size:13px;line-height:1.55;color:var(--dim,#9aa3b2);margin-top:-2px}
+.help-t{font-size:12px;color:var(--dim,#9aa3b2);cursor:pointer;text-decoration:underline}
+  #msg { position:fixed; left:12px; right:12px; bottom:12px; z-index:50; max-width:720px; margin:0 auto; }
+  #msg .msg { margin:0; box-shadow:0 6px 20px rgba(0,0,0,.45); display:flex; gap:10px; align-items:flex-start; cursor:pointer; }
+  #msg .msg-x { margin-left:auto; opacity:.6; }
+  body { padding-bottom:80px; }
+  .hold-bg { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:60; display:flex; align-items:center; justify-content:center; padding:20px; }
+  .hold-card { background:var(--card,#181b22); border-radius:14px; padding:18px; max-width:420px; width:100%; }
+  .hold-card h2 { color:#ff6b5d; margin:0 0 8px; }
+  .hold-btn { position:relative; height:56px; border-radius:12px; background:#2a2e38; overflow:hidden; display:flex; align-items:center; justify-content:center;
+              user-select:none; -webkit-user-select:none; touch-action:none; cursor:pointer; }
+  .hold-fill { position:absolute; left:0; top:0; bottom:0; width:0; background:#e5483b; }
+  .hold-bar { height:8px; border-radius:4px; background:#3a3f4b; margin-top:8px; overflow:hidden; }
+  .hold-bar-fill { height:100%; width:0; background:#e5483b; }
+  .hold-ticks { display:flex; justify-content:space-between; font-size:11px; color:var(--dim); margin-top:4px; }
+  .hold-btn span { position:relative; color:#fff; font-weight:700; }
+  body:not(.dev) .dev-only { display:none !important; }
+
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 14px; text-align:left; color:var(--text);
+          display:flex; flex-direction:column; gap:6px; min-height:112px; cursor:pointer; font:inherit; }
+  .tile:active { border-color:var(--acc); }
+  .tile .ic { color:var(--acc); width:30px; height:30px; } .tile .ic svg { width:30px; height:30px; }
+  .tile b { font-size:16px; } .tile small { color:var(--dim); font-size:12px; line-height:1.4; }
+  .cat-head { display:flex; align-items:center; gap:12px; margin-bottom:8px; }
+  .cat-head h2 { margin:0; font-size:18px; color:var(--text); }
+  .back { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:8px 12px; font:inherit; font-weight:600; cursor:pointer; }
+  .cat-body { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:6px 14px; margin-bottom:12px; }
+  .cal-card { background:linear-gradient(140deg,#1b2535,#141a24); }
+  .cal-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
+  .cal-heading h2 { margin:0; color:var(--text); font-size:16px; }
+  .cal-axes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:16px 0; }
+  .cal-axis { min-width:0; padding:12px 8px; text-align:center; border:1px solid #2e3a4d; border-radius:14px; background:#111925; color:#8cc5ff; }
+  .cal-axis .k { display:block; font-size:13px; }
+  .cal-axis svg { display:block; width:100%; max-width:200px; margin:auto; }
+  .cal-axis strong { display:block; color:var(--text); font-size:34px; line-height:1.1; font-variant-numeric:tabular-nums; }
+  .cal-axis strong small { font-size:20px; }
+  .cal-direction { display:block; margin-top:4px; font-size:14px; }
+  .cal-range { display:block; margin-top:10px; font-size:11px; white-space:normal; }
+  .cal-out { color:#ff878c; border-color:#83444c; }
+  .cal-empty { grid-column:1/-1; padding:26px 12px; color:var(--dim); text-align:center; border:1px dashed #364153; border-radius:12px; }
+  .cal-progress-label { font-size:13px; color:var(--dim); }
+  #cal-guide p { margin:10px 0; font-size:14px; }
+  #cal-guide b { color:#a7ceff; margin-right:4px; }
+  .cal-hint { color:var(--dim); font-size:12px; line-height:1.6; margin:12px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1><b>준</b>파일럿 관리</h1>
+  <nav id="nav" class="hidden">
+    <button data-tab="status" class="on">상태</button>
+    <button data-tab="routes">주행기록</button>
+    <button data-tab="settings">설정</button>
+    <button data-tab="ai">내 운전</button>
+    <button data-tab="link">연결</button>
+  </nav>
+</header>
+<main>
+  <div id="msg"></div>
+
+  <!-- 페어링 -->
+  <section id="pair" class="hidden">
+    <div class="card">
+      <h2>기기 연결</h2>
+      <p>콤마4 화면 알림에 뜬 <b>6자리 페어링 코드</b>를 입력해 주세요. 한 번 연결하면 다음부터는 자동으로 접속돼요.</p>
+      <input id="code" class="code" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code">
+      <label class="t">이 기기 이름 (선택)</label>
+      <input id="devname" placeholder="예: 내 휴대폰">
+      <div style="height:10px"></div>
+      <button class="b" onclick="pair()">연결하기</button>
+      <div style="height:8px"></div>
+      <button class="b ghost" onclick="showCode()">장치 화면에 코드 다시 표시</button>
+      <p><small>코드는 시동을 끈 뒤 10분 동안 표시돼요. 주행 중에는 연결할 수 없어요.</small></p>
+    </div>
+  </section>
+
+  <!-- 상태 -->
+  <section id="tab-status" class="hidden">
+    <div id="dev-on" class="msg info hidden" style="display:flex;justify-content:space-between;align-items:center">
+      <span>개발자 모드가 켜져 있어요</span><a href="#" onclick="setDev(false);return false">끄기</a></div>
+    <div class="card"><h2>장치</h2><div id="st-dev"></div></div>
+
+    <div class="card" onclick="openCatFromStatus('보정')" style="cursor:pointer"><h2>카메라 장착</h2><small>설정 ▸ 보정으로 옮겼어요. 눌러서 보기 ›</small></div>
+    <div class="card"><h2>차량</h2><div id="st-car"></div></div>
+    <div class="card">
+      <h2>업데이트</h2>
+      <div id="st-upd"></div>
+      <div class="grid2">
+        <button class="b ghost" id="upd-dl" onclick="updateAct('download')">업데이트 받기</button>
+        <button class="b ghost" onclick="updateAct('check')">새 버전 확인</button>
+      </div>
+      <div style="height:8px"></div>
+      <button class="b ghost" id="upd-reboot" onclick="reboot()">재부팅 (받은 업데이트 적용)</button>
+      <div style="height:8px"></div>
+      <button class="b ghost" onclick="location.href=`http://${location.hostname}:8083/`">복구 페이지 열기</button>
+      <div style="height:8px"></div>
+      <button class="b ghost" id="app-dl" onclick="location.href='/app/junpilot.apk'">휴대폰 앱 내려받기</button>
+      <p><small>오픈파일럿이 켜지지 않을 때는 주소 끝을 :8083 으로 바꿔 복구 페이지로 들어오세요.</small></p>
+    </div>
+    <div class="card">
+      <h2>업데이트 내역</h2>
+      <div id="st-log"><small>불러오는 중…</small></div>
+    </div>
+  </section>
+
+  <!-- 주행기록 -->
+  <section id="tab-routes" class="hidden">
+    <div class="card" id="job-card">
+      <h2>전송 상태</h2>
+      <div id="job"><small>진행 중인 전송이 없어요</small></div>
+    </div>
+    <div class="card">
+      <h2>드라이브로 보낼 것</h2>
+      <label class="t">함께 보낼 것</label>
+      <div class="grid2">
+        <label class="row" style="border:0"><span>요약 로그 (qlog)</span><span class="sw"><input type="checkbox" id="k-qlog" checked><span></span></span></label>
+        <label class="row" style="border:0"><span>원본 로그 (rlog)</span><span class="sw"><input type="checkbox" id="k-rlog"><span></span></span></label>
+        <label class="row" style="border:0"><span>저화질 영상</span><span class="sw"><input type="checkbox" id="k-qcamera"><span></span></span></label>
+      </div>
+      <label class="t">메모 (증상, 상황)</label>
+      <textarea id="note" rows="2" placeholder="예: 고속도로 커브에서 핸들이 흔들림"></textarea>
+    </div>
+    <div class="card">
+      <h2>주행기록</h2>
+      <div id="routes"><small>불러오는 중…</small></div>
+    </div>
+  </section>
+
+  <!-- 설정 -->
+  <section id="tab-settings" class="hidden">
+    <div id="set-onroad" class="msg info hidden">주행 중에는 설정을 바꿀 수 없어요. P단에 두고 멈춘 상태에서 바꿔 주세요.</div>
+    <div id="cat-tiles" class="tiles"></div>
+    <div id="cat-page" class="hidden">
+      <div class="cat-head"><button class="back" onclick="closeCat()">‹ 설정</button><h2 id="cat-title"></h2></div>
+      <p id="cat-desc" class="hidden"><small></small></p>
+      <div id="cat-cal" class="hidden">
+    <div class="card cal-card">
+      <div class="cal-heading"><h2>카메라 장착</h2><span class="pill" id="cal-badge">측정 대기</span></div>
+      <small id="cal-source">보정값을 불러오는 중…</small>
+      <div class="cal-axes" id="cal-axes"><div class="cal-empty">각도 정보를 불러오고 있어요.</div></div>
+      <div class="cal-progress-label" id="cal-progress-label">보정 상태 확인 중</div>
+      <div class="bar"><i id="cal-progress"></i></div>
+      <div id="cal-guide"></div>
+      <p class="cal-hint" id="cal-hint">주행 보정값을 기준으로 표시해요.</p>
+      <button class="b ghost" onclick="resetCalib()">캘리브레이션 초기화</button>
+    </div>
+      </div>
+      <div id="cat-bodies"></div>
+      <button class="b" id="save-btn" onclick="saveSettings()">저장하고 장치에 반영</button>
+    </div>
+  </section>
+
+  <!-- 내 운전 (직접 운전할 때 자동으로 배움) -->
+  <section id="tab-ai" class="hidden">
+    <div class="card"><h2>내 운전 따라 배우기</h2>
+      <p><small>크루즈를 안 쓰고 직접 운전할 때 내 습관을 배워요. 충분히 쌓이면 알아서 맞춰 주니까 따로 설정할 건 없어요.</small></p>
+      <div id="style-list"></div>
+      <p><small id="style-applied"></small></p>
+      <button class="b danger" onclick="resetStyle()">배운 내용 초기화</button>
+    </div>
+  </section>
+
+  <!-- 연결 -->
+  <section id="tab-link" class="hidden">
+    <div class="card">
+      <h2>구글 드라이브 연결</h2>
+      <div id="gd-box"><small>불러오는 중…</small></div>
+    </div>
+    <div class="card"><h2>와이파이 연결 기록</h2>
+      <p><small>콤마4가 핫스팟에서 떨어진 때를 기록해 둬요. 끊긴 시각과 그때 신호 세기를 볼 수 있어요.</small></p>
+      <div id="net-box"><small>불러오는 중…</small></div>
+    </div>
+    <div class="card"><h2>내 운전 학습 서버 (NAS)</h2>
+      <p><small>쉐도잉 기록을 내 NAS로 보내요. NAS에서 만든 '업로드(ingest)' 주소를 한 번만 붙여 넣으면 돼요. 주행이 끝나고 2분 뒤에 알아서 보내요.</small></p>
+      <div id="nas-box"><small>불러오는 중…</small></div>
+      <details style="margin-top:12px"><summary class="k">예전 방식 (Apps Script 수신기)</summary>
+      <p><small>Apps Script 수신기 주소와 비밀값을 입력해 주세요. 설치 방법은 저장소의 <b>openpilot/junpilot/apps_script/설치방법.md</b>를 참고해 주세요.</small></p>
+      <label class="t">웹앱 주소</label>
+      <input id="drv-url" placeholder="https://script.google.com/macros/s/…/exec">
+      <label class="t">비밀값 (Code.gs의 SECRET과 같게)</label>
+      <input id="drv-secret" placeholder="비밀값">
+      <div style="height:10px"></div>
+      <button class="b" onclick="saveDrive()">저장</button>
+    </details>
+    </div>
+    <div class="card">
+      <h2>새 기기 연결 코드</h2>
+      <p><small>휴대폰 앱이나 다른 기기를 연결할 때 써요. 장치 화면을 볼 필요가 없어서 주행 중에도 돼요.</small></p>
+      <div id="pc-code" style="font-size:32px;font-weight:800;letter-spacing:6px;margin:8px 0"></div>
+      <button class="b" onclick="makePairCode()">연결 코드 만들기</button>
+    </div>
+    <div class="card">
+      <h2>이 기기</h2>
+      <button class="b ghost" onclick="unpair()">이 기기 연결 해제</button>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+let tab = 'status', settings = null, routeTimer = null, cat = null;
+
+// 알림 메시지: 화면 아래에 떠 있어서 스크롤해도 계속 보임. 누르면 닫힘.
+// 완료(ok) 6초·안내(info) 8초 뒤 저절로 사라짐. 진행 중(progress)은 결과로 바뀔 때까지, 오류(err)는 닫을 때까지 남음
+let noteTimer = null;
+const NOTE_HIDE = {ok: 6000, info: 8000};
+function note(text, kind='err') {
+  clearTimeout(noteTimer);
+  const cls = kind === 'progress' ? 'info' : kind;
+  $('#msg').innerHTML = text ? `<div class="msg ${cls}" onclick="note('')">${esc(text)}<span class="msg-x">✕</span></div>` : '';
+  if (text && NOTE_HIDE[kind]) noteTimer = setTimeout(() => note(''), NOTE_HIDE[kind]);
+}
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function size(n) { return n > 1e9 ? (n/1e9).toFixed(1)+'GB' : n > 1e6 ? (n/1e6).toFixed(0)+'MB' : (n/1e3).toFixed(0)+'KB'; }
+function when(t) { const d = new Date(t*1000); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
+function row(k, v) { return `<div class="row"><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`; }
+
+async function api(path, opt={}) {
+  const r = await fetch(path, {credentials:'same-origin', ...opt});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { showPair(); throw new Error('기기 연결이 필요해요.'); }
+  if (!r.ok) throw new Error(j.error || ('오류가 발생했어요 (' + r.status + ')'));
+  return j;
+}
+const post = (path, body={}) => api(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).catch(e => { note(e.message); throw e; });
+
+function showPair() { clearTimeout(calibrationTimer); calibrationRequest++; $('#pair').classList.remove('hidden'); $('#nav').classList.add('hidden'); document.querySelectorAll('section[id^=tab-]').forEach(s => s.classList.add('hidden')); }
+async function pair() {
+  try { await post('/api/pair', {code: $('#code').value, name: $('#devname').value}); note('연결됐어요.', 'ok'); start(); } catch {}
+}
+async function makePairCode() { try { const j = await post('/api/pair_code'); $('#pc-code').textContent = j.code; note(`${j.minutes}분 안에 새 기기에서 이 코드를 입력해 주세요.`, 'info'); } catch {} }
+async function updateAct(kind) {
+  try {
+    let d0 = {};
+    try { d0 = (await api('/api/status')).device || {}; } catch {}
+    const j = await post('/api/update/' + kind);
+    if (!j.ok) { note('업데이트 프로그램이 응답하지 않아요. 잠시 뒤 다시 시도하거나 복구 페이지를 써 주세요.', 'err'); return; }
+    note(kind === 'download' ? '업데이트를 받고 있어요. 다 받으면 재부팅 버튼이 파란색으로 바뀌어요.' : '새 버전을 확인하고 있어요.', 'progress');
+    // 확인이 정말 끝났을 때만 결과를 말한다 (예전엔 6초 뒤 '대기 중'이면 시작도 전에 '최신'이라고 했음)
+    let seenBusy = false, done = false;
+    for (let i = 0; i < 200; i++) {  // 받기는 몇 분 걸릴 수 있음
+      await new Promise(r => setTimeout(r, 3000));
+      let d;
+      try { await loadStatus(); d = (await api('/api/status')).device; } catch { continue; }
+      const busy = /checking|downloading|finalizing/.test(d.UpdaterState || '');
+      if (busy) { seenBusy = true; continue; }
+      const finished = (d.LastUpdateTime && d.LastUpdateTime !== d0.LastUpdateTime) ||
+                       (d.UpdateFailedCount > (d0.UpdateFailedCount || 0)) || (seenBusy && i >= 2);
+      if (!finished) continue;
+      done = true;
+      if (d.LastUpdateException && d.UpdateFailedCount > 0) note('업데이트 서버에 연결하지 못했어요. 콤마4 인터넷(핫스팟) 연결을 확인하고 다시 눌러 주세요.', 'err');
+      else if (d.UpdateAvailable) note('업데이트를 다 받았어요. 파란색 재부팅 버튼을 눌러 적용하세요.', 'ok');
+      else if (d.UpdaterFetchAvailable) note('새 버전이 있어요. 파란색 업데이트 받기 버튼을 눌러 주세요.', 'info');
+      else note('이미 최신 버전이에요.', 'ok');
+      break;
+    }
+    if (!done) note('확인이 아직 끝나지 않았어요. 잠시 뒤 다시 눌러 주세요.', 'info');
+  } catch {}
+}
+async function showCode() { try { const j = await post('/api/show_code'); note(j.pairing ? '장치 화면을 확인해 주세요.' : '주행 중에는 코드를 표시할 수 없어요.', j.pairing ? 'info' : 'err'); } catch {} }
+
+function go(t) {
+  clearTimeout(calibrationTimer);
+  calibrationRequest++;
+  tab = t;
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  document.querySelectorAll('section[id^=tab-]').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + t));
+  clearInterval(routeTimer);
+  if (t === 'status') { loadStatus(); loadChangelog().catch(() => {}); }
+  if (t === 'routes') { loadRoutes(); loadJob(); routeTimer = setInterval(loadJob, 2000); }
+  if (t === 'settings') { cat = null; loadSettings(); }
+  if (t === 'ai') loadAi();
+  if (t === 'link') { loadGdrive(); loadNas(); loadNet(); }
+}
+document.querySelectorAll('#nav button').forEach(b => b.onclick = () => { note(''); go(b.dataset.tab); });
+
+// 개발자 모드: 상태 탭의 버전을 7번 누르면 켜고 끔. 드라이브 전송·원본 로그는 12/15부터 개발자 모드 없이 항상 보임
+let devMode = false, devTaps = 0, devTapT = 0;
+function applyDev() {
+  document.body.classList.toggle('dev', devMode);
+  $('#dev-on').classList.toggle('hidden', !devMode);
+}
+async function devTap() {
+  const now = Date.now();
+  devTaps = now - devTapT < 1500 ? devTaps + 1 : 1;
+  devTapT = now;
+  if (devTaps < 7) { if (devTaps >= 4) note(`${7 - devTaps}번 더 누르면 개발자 모드가 ${devMode ? '꺼져요' : '켜져요'}.`, 'info'); return; }
+  devTaps = 0;
+  await setDev(!devMode);
+}
+async function setDev(on) {
+  try { await post('/api/dev_mode', {on}); devMode = on; applyDev(); note(on ? '개발자 모드를 켰어요.' : '개발자 모드를 껐어요.', 'ok'); loadStatus(); } catch {}
+}
+async function loadChangelog() {
+  const {items} = await api('/api/changelog');
+  if (!items.length) { $('#st-log').innerHTML = '<small>내역을 불러오지 못했어요.</small>'; return; }
+  let day = '', h = '';
+  for (const it of items) {
+    const d = new Date(it.time * 1000);
+    const ds = `${d.getMonth() + 1}월 ${d.getDate()}일`;
+    if (ds !== day) { h += `<div class="k" style="margin-top:10px">${ds}</div>`; day = ds; }
+    h += `<div style="padding:4px 0;border-bottom:1px solid #2a2d35"><small>${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</small> ${esc(it.text)}</div>`;
+  }
+  $('#st-log').innerHTML = h + '<p><small>지금 설치된 버전까지의 내역이에요. 새 업데이트는 받고 재부팅하면 여기에 보여요.</small></p>';
+}
+
+let calibrationTimer = null, calibrationRequest = 0;
+function calibrationAxis(axis, value, limits) {
+  const pitch = axis === 'pitch';
+  const name = pitch ? '상하 각도' : '좌우 각도';
+  const direction = Math.abs(value) < 0.05 ? '정면' : pitch ? (value > 0 ? '아래쪽' : '위쪽') : (value > 0 ? '왼쪽' : '오른쪽');
+  const outside = value <= limits[0] || value >= limits[1];
+  const rotation = pitch ? value : -value;
+  const drawing = pitch
+    ? '<rect x="-9" y="-23" width="18" height="46" rx="5"/><path d="M9 0h29m-8-7 8 7-8 7"/>'
+    : '<rect x="-21" y="-9" width="42" height="18" rx="5"/><path d="M0-9v-26m-7 8 7-8 7 8"/>';
+  const range = pitch ? '위 ' + Math.abs(limits[0]).toFixed(1) + '° ~ 아래 ' + limits[1].toFixed(1) + '°'
+                      : '오른쪽 ' + Math.abs(limits[0]).toFixed(1) + '° ~ 왼쪽 ' + limits[1].toFixed(1) + '°';
+  return `<div class="cal-axis ${outside ? 'cal-out' : ''}">
+    <span class="k">${name}</span>
+    <svg viewBox="0 0 180 110" aria-hidden="true">
+      <circle cx="90" cy="55" r="43" fill="none" stroke="#303b4c" stroke-dasharray="2 7"/>
+      <path d="M24 55h132M90 8v94" stroke="#303b4c" stroke-dasharray="3 5"/>
+      <g transform="translate(90 55) rotate(${rotation})" fill="#26374b" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${drawing}</g>
+    </svg>
+    <strong>${Math.abs(value).toFixed(1)}<small>°</small></strong>
+    <span class="cal-direction">${direction}</span>
+    <small class="cal-range">${range}</small>
+  </div>`;
+}
+function renderCalibration(c) {
+  const labels = {calibrated:'보정 완료', uncalibrated:'보정 중', recalibrating:'재보정 중', invalid:'장착 각도 확인', unavailable:'측정 대기'};
+  const measured = c?.available && ['pitch','yaw'].every(k => Number.isFinite(c.angles?.[k]) &&
+    Array.isArray(c.limits?.[k]) && c.limits[k].length === 2 && c.limits[k].every(Number.isFinite));
+  const title = measured ? (c.within_limits ? '장착 범위 안' : '각도 조정 필요') : (labels[c?.status] || '측정 대기');
+  $('#cal-badge').textContent = title;
+  $('#cal-badge').className = 'pill' + (measured ? c.within_limits ? ' ok' : ' bad' : '');
+  $('#cal-source').textContent = c?.source === 'live' ? '현재 수신한 보정값' : c?.source === 'saved' ? '저장된 보정값' : '보정값을 기다리고 있어요';
+  $('#cal-axes').innerHTML = measured
+    ? calibrationAxis('pitch', c.angles.pitch, c.limits.pitch) + calibrationAxis('yaw', c.angles.yaw, c.limits.yaw)
+    : '<div class="cal-empty">주행 보정값이 생기면 각도와 방향을 표시해요.</div>';
+  const percent = Number.isFinite(c?.percent) ? Math.max(0, Math.min(100, c.percent)) : null;
+  $('#cal-progress-label').textContent = (labels[c?.status] || '측정 대기') + (percent == null ? '' : ' · ' + percent + '%');
+  $('#cal-progress').style.width = (percent ?? 0) + '%';
+  const directions = {up:'위로', down:'아래로', left:'왼쪽으로', right:'오른쪽으로'};
+  const instructions = measured ? Object.entries(c.adjustment || {}).filter(([axis,a]) =>
+    ['pitch','yaw'].includes(axis) && directions[a.direction] && Number.isFinite(a.degrees)).map(([axis,a]) =>
+      `<p><b>${axis === 'pitch' ? '상하' : '좌우'}</b> 카메라 시선을 ${directions[a.direction]} 약 ${a.degrees.toFixed(1)}° 조정하면 0° 기준에 가까워져요.</p>`).join('') : '';
+  $('#cal-guide').innerHTML = instructions || (measured ? '<p>현재 각도는 장착 허용범위 안에 있어요.</p>' : '');
+  $('#cal-hint').textContent = c?.source === 'saved'
+    ? '저장된 값 기준의 참고 안내예요. 장착 위치를 바꿨다면 다음 주행에서 갱신된 보정값을 확인해 주세요.'
+    : '주행하면서 추정한 카메라 시선 각도예요. 기기를 움직인 직후에는 값이 바로 반영되지 않아요.';
+}
+function calVisible() { return tab === 'settings' && cat === '보정'; }
+async function loadCalibration() {
+  const request = ++calibrationRequest;
+  clearTimeout(calibrationTimer);
+  try {
+    const c = await api('/api/calibration');
+    if (request !== calibrationRequest || !calVisible() || $('#nav').classList.contains('hidden')) return;
+    renderCalibration(c);
+  } catch (e) {
+    if (request !== calibrationRequest || !calVisible()) return;
+    renderCalibration(null);
+    $('#cal-source').textContent = '각도 정보를 받지 못했어요';
+    $('#cal-hint').textContent = e.message;
+  } finally {
+    if (request === calibrationRequest && calVisible() && !document.hidden && !$('#nav').classList.contains('hidden')) {
+      calibrationTimer = setTimeout(loadCalibration, 2000);
+    }
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(calibrationTimer);
+  calibrationRequest++;
+  if (!document.hidden && calVisible() && !$('#nav').classList.contains('hidden')) loadCalibration();
+});
+
+async function loadStatus() {
+  const s = await api('/api/status');
+  devMode = !!s.dev_mode; applyDev();
+  const d = s.device;
+  $('#st-dev').innerHTML = row('상태', (s.parked ? '<span class="pill ok">P단 정차 · 설정 가능</span>' : s.onroad ? '<span class="pill acc">주행 중</span>' : '<span class="pill">정차</span>')
+      + (s.onroad && s.gear ? ` <small>기어 ${s.gear.gear || '모름'}${s.gear.age == null ? ' · 신호 없음' : s.gear.age > 2 ? ' · ' + s.gear.age + '초 전' : ''}</small>` : ''))
+    + row('버전', `<span onclick="devTap()" style="cursor:default">${esc(d.Version)}</span>`) + row('브랜치', esc(d.GitBranch)) + row('커밋', esc((d.GitCommit||'').slice(0,8)))
+    + row('구글 드라이브', s.drive.configured ? '<span class="pill ok">연결됨</span>' : '<span class="pill bad">미설정</span>')
+    + row('폰 내비', !s.nmirror ? '-' : s.nmirror.connected
+        ? `<span class="pill ok">연결됨</span> <small>${esc(s.nmirror.peer)}${s.nmirror.road_limit.road_limit_speed ? ' · 제한 ' + s.nmirror.road_limit.road_limit_speed + 'km/h' : ''}</small>`
+        : '<span class="pill">연결 안 됨</span>')
+    + row('주행 리포트', !s.report ? '-' : !s.report.running ? '<span class="pill bad">수집 멈춤</span>'
+        : s.report.error ? `<span class="pill bad">오류</span> <small>${esc(s.report.error)}</small>`
+        : `<span class="pill ok">정상</span> <small>${s.report.recording ? '기록 중 · ' : ''}저장 ${s.report.drives}개</small>`);
+  const c = d.car;
+  $('#st-car').innerHTML = !c ? '<small>아직 차량 정보가 없어요. 차에 연결하고 시동을 한 번 켜 주세요.</small>'
+    : row('차종', esc(c.fingerprint)) + row('인식 방식', esc(c.fingerprintSource)) + row('차대번호', esc(c.vin))
+      + `<details style="margin-top:8px"><summary class="k">펌웨어 값 (${c.fw.length}개)</summary><div class="fw">${c.fw.map(f => esc(`${f.ecu} 0x${f.address.toString(16)}${f.subAddress?'/'+f.subAddress:''}  ${f.version}`)).join('\n')}</div></details>`;
+  fetch('/api/app/version').then(r => r.json()).then(v => { $('#app-dl').textContent = v.versionCode ? `휴대폰 앱 내려받기 (1.0.${v.versionCode})` : '휴대폰 앱 내려받기'; }).catch(() => {});
+  const st = {idle: '대기 중', 'checking...': '확인하는 중…', 'downloading...': '1/2 새 버전 받는 중…', 'finalizing update...': '2/2 바꿀 준비 중… (거의 다 됐어요)'}[d.UpdaterState] || d.UpdaterState || '-';
+  // 지금 할 일만 파란색: 새 버전이 있으면 '업데이트 받기', 다 받았으면 '재부팅'
+  const busy = /checking|downloading|finalizing/.test(d.UpdaterState || '');
+  // 받는 중이면 상태 탭을 보는 동안 3초마다 진행률 갱신
+  clearTimeout(window.updPoll);
+  if (busy && tab === 'status') window.updPoll = setTimeout(() => loadStatus().catch(() => {}), 3000);
+  const canDl = d.UpdaterFetchAvailable && !d.UpdateAvailable && !busy;
+  $('#upd-dl').classList.toggle('ghost', !canDl);
+  const prog = /downloading|finalizing/.test(d.UpdaterState || '') ? s.update_progress : null;
+  $('#upd-dl').textContent = /downloading|finalizing/.test(d.UpdaterState || '')
+    ? (/finalizing/.test(d.UpdaterState) ? '바꿀 준비 중…' : `업데이트 받는 중… ${prog ? Math.floor(prog.pct) + '%' : ''}`) : '업데이트 받기';
+  $('#upd-reboot').classList.toggle('ghost', !d.UpdateAvailable);
+  $('#st-upd').innerHTML = row('상태', esc(st) + (prog ? ` <b>${Math.floor(prog.pct)}%</b>` : ''))
+    + (prog ? `<div class="bar" style="margin:6px 0 10px"><i style="width:${prog.pct}%"></i></div><small>${esc(prog.stage)}</small>` : '') + row('현재', esc(d.UpdaterCurrentDescription || '-'))
+    + (d.UpdaterFetchAvailable && !d.UpdateAvailable ? row('새 버전', '<span class="pill">받을 수 있어요 → 업데이트 받기</span>') : '')
+    + ((d.NewCommits || []).length ? `<div style="margin:8px 0"><small style="color:var(--dim)">새 버전 · ${esc(d.NewCommits[0].date)} · ${esc(d.NewCommits[0].sha)}${d.NewCommits.length > 1 ? ` (외 ${d.NewCommits.length - 1}개)` : ''}</small>`
+        + `<div style="margin-top:4px">${esc(d.NewCommits[0].msg)}</div></div>`
+      : (d.UpdaterFetchAvailable || d.UpdateAvailable ? '' : row('새 버전', '<small>지금이 최신이에요</small>')))
+    + (d.UpdateAvailable ? row('새 버전', `<span class="pill ok">다 받았어요 · 재부팅하면 새 버전으로 바뀌어요</span><br><small>${esc(d.UpdaterNewDescription)}</small>`) : '')
+    + (Number(d.UpdateFailedCount) > 0 ? row('실패', `<span class="pill bad">${esc(d.UpdateFailedCount)}회 · 인터넷 연결을 확인해 주세요</span>`) : '');
+}
+
+async function loadRoutes() {
+  const {routes} = await api('/api/routes');
+  if (!routes.length) { $('#routes').innerHTML = '<small>저장된 주행기록이 없어요.</small>'; return; }
+  $('#routes').innerHTML = routes.map((r, i) => `
+    <div class="route">
+      <div class="top"><span class="name">${esc(r.route)}</span><span class="k">${when(r.mtime)}</span></div>
+      <small>${r.segments.length}구간 · ${size(r.size)} · ${r.kinds.map(k => ({qlog:'요약',rlog:'원본',qcamera:'영상'}[k])).join(', ')}</small>
+      <div class="grid2"><button class="b send-b" data-route="${esc(r.route)}" onclick="send('${esc(r.route)}')">드라이브로 보내기</button>
+      <button class="b ghost" onclick="$('#dl-${i}').hidden = !$('#dl-${i}').hidden">파일 받기</button></div>
+      <div id="dl-${i}" hidden>
+        <div class="grid2"><button class="b ghost" onclick="dlAll('${esc(r.route)}', 'qlog')">요약 전체 받기</button>
+        <button class="b ghost" onclick="dlAll('${esc(r.route)}', 'rlog')">원본 전체 받기</button></div>
+        ${r.segments.map(s => `<div class="row"><span class="k">${s}번 구간 (${s}~${s + 1}분)</span><span>
+          <a href="#" onclick="dl('${esc(r.route)}', ${s}, 'qlog');return false">요약</a><span> ·
+          <a href="#" onclick="dl('${esc(r.route)}', ${s}, 'rlog');return false">원본</a></span></span></div>`).join('')}
+      </div>
+    </div>`).join('');
+}
+function dlAll(route, kind) { location.href = `/api/download_all/${encodeURIComponent(route)}/${kind}`; }
+function dl(route, seg, kind) { location.href = `/api/download/${encodeURIComponent(route)}/${seg}/${kind || 'qlog'}`; }
+async function send(route) {
+  const kinds = ['qlog','rlog','qcamera'].filter(k => $('#k-'+k).checked);
+  if (!kinds.length) return note('보낼 항목을 하나 이상 골라 주세요.');
+  try { await post('/api/send', {route, kinds, note: $('#note').value}); note('전송을 시작했어요.', 'ok'); loadJob(); } catch {}
+}
+let jobWasRunning = false;
+async function loadJob() {
+  const {job} = await api('/api/job');
+  if (!job) return;
+  // 누른 버튼과 아래 알림에도 진행률 표시 (위쪽 전송 상태 카드는 스크롤하면 안 보여서)
+  const running = ['대기', '자막 만드는 중', '전송 중'].includes(job.state);
+  const pct = Math.floor(job.progress);
+  const mb = `${size(job.sent_bytes || 0)} / ${size(job.total_bytes || 0)}`;
+  document.querySelectorAll('.send-b').forEach(b => {
+    const mine = running && b.dataset.route === job.route;
+    b.textContent = mine ? `보내는 중… ${pct}%` : '드라이브로 보내기';
+    b.disabled = running;
+  });
+  if (running) note(job.state === '자막 만드는 중' ? '영상 자막 만드는 중…' : `드라이브로 보내는 중… ${pct}% (${mb})`, 'progress');
+  else if (jobWasRunning) note(job.state === '완료' ? '드라이브에 다 올렸어요.' : `보내지 못했어요: ${job.error || ''}`, job.state === '완료' ? 'ok' : 'err');
+  jobWasRunning = running;
+  const cls = job.state === '완료' ? 'ok' : job.state === '실패' ? 'bad' : 'acc';
+  $('#job').innerHTML = `<div class="top" style="display:flex;justify-content:space-between"><span class="name" style="font-size:12px">${esc(job.bundle)}</span><span class="pill ${cls}">${esc(job.state)}</span></div>
+    <div class="bar"><i style="width:${job.progress}%"></i></div><small>${job.progress}% · ${size(job.sent_bytes || 0)} / ${size(job.total_bytes || 0)} · 파일 ${job.files.length}개</small>
+    ${job.error ? `<div class="msg err" style="margin-top:8px">${esc(job.error)}</div>` : ''}
+    ${job.stats && job.stats.seconds ? `<small style="display:block;margin-top:6px">걸린 시간 ${job.stats.seconds}초 · 평균 ${job.stats.total_mbps ?? '-'} Mbps${job.stats.small_avg_s != null ? ` · 작은 파일 ${job.stats.small_files}개 평균 ${job.stats.small_avg_s}초` : ''}${job.stats.big_mbps != null ? ` · 큰 파일 ${job.stats.big_files}개 ${job.stats.big_mbps} Mbps` : ''}</small>` : ''}
+    ${job.link && job.state === '완료' ? `<p><a href="${esc(job.link)}" target="_blank">드라이브에서 폴더 열기</a></p>` : ''}
+    ${job.state === '완료' ? '<div class="msg ok" style="margin-top:8px">Claude에게 "로그 올렸어"라고 알려 주세요.</div>' : ''}`;
+}
+
+function badge(spec) { return spec.ready === false ? ' <span class="pill acc">준비 중</span>' : ''; }
+function statusText(spec) { return spec.status ? `<div class="st-line" style="color:var(--acc);font-size:13px;margin:4px 0">${esc(spec.status)}</div>` : ''; }
+function helpText(spec) { return statusText(spec) + (spec.help ? `<div class="help hidden">${esc(spec.help)}</div><a class="help-t" onclick="toggleHelp(this.closest('.setting'))">설명 보기</a>` : ''); }
+function control(group, key, spec) { return `<div class="setting">${control1(group, key, spec)}${helpText(spec)}</div>`; }
+function toggleHelp(el, open) {
+  const h = el && el.querySelector('.help'); if (!h) return;
+  const show = open === undefined ? h.classList.contains('hidden') : open;
+  h.classList.toggle('hidden', !show);
+  el.querySelector('.help-t').textContent = show ? '설명 접기' : '설명 보기';
+}
+// 값을 바꾸면 그 설정의 설명을 펼쳐 보여줌
+document.addEventListener('change', e => { const s = e.target.closest && e.target.closest('.setting'); if (s) toggleHelp(s, true); });
+function control1(group, key, spec) {
+  const id = `${group}-${key}`;
+  if (spec.type === 'bool')
+    return `<label class="row" style="border:0"><span>${esc(spec.label)}${badge(spec)}</span><span class="sw"><input type="checkbox" id="${id}" ${spec.value ? 'checked' : ''}><span></span></span></label>`;
+  let opts;
+  if (spec.type === 'choice_str') opts = Object.entries(spec.choices).map(([v, l]) => `<option value="${v}" ${v === spec.value ? 'selected' : ''}>${esc(l)}</option>`);
+  else if (spec.type === 'choice') opts = spec.choices.map((l, i) => `<option value="${i}" ${i === spec.value ? 'selected' : ''}>${esc(l)}</option>`);
+  else { opts = []; for (let i = spec.min; i <= spec.max; i++) opts.push(`<option value="${i}" ${i === spec.value ? 'selected' : ''}>${i}</option>`); }
+  return `<div class="row" style="border:0"><span>${esc(spec.label)}${badge(spec)}</span><select id="${id}" style="width:auto">${opts.join('')}</select></div>`;
+}
+async function loadSettings() {
+  settings = await api('/api/settings');
+  $('#set-onroad').classList.toggle('hidden', !settings.onroad);
+  $('#save-btn').disabled = settings.onroad;
+  renderCats();
+  if (cat) showCat(cat);
+}
+const CAT_ICONS = {
+  기본: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  크루즈: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/>',
+  롱컨: '<path d="M8 5v14M5 8l3-3 3 3M16 19V5M13 16l3 3 3-3"/>',
+  조향: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M3 12h7M14 12h7M12 14v7"/>',
+  내비: '<path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>',
+  감시: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  학습: '<path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M19 17v4M17 19h4"/>',
+  보정: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+};
+function catIcon(name) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${CAT_ICONS[name] || CAT_ICONS['기본']}</svg>`;
+}
+function catItems(name) {
+  const out = [];
+  for (const [k, s] of Object.entries(settings.official)) if ((s.section || '기본') === name) out.push(control('o', k, s));
+  for (const [k, s] of Object.entries(settings.junpilot)) if ((s.section || '기본') === name) out.push(control('j', k, s));
+  return out;
+}
+function renderCats() {
+  const cats = settings.sections || [];
+  const tile = c => c.locked
+    ? `<button class="tile" disabled style="opacity:.45"><span class="ic">${catIcon(c.name)}</span><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></button>`
+    : `<button class="tile" onclick="openCat('${c.name}')"><span class="ic">${catIcon(c.name)}</span><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></button>`;
+  const adv = cats.filter(c => c.advanced);
+  $('#cat-tiles').innerHTML = cats.filter(c => !c.advanced).map(tile).join('') +
+    (adv.length ? `<button class="tile" id="adv-tile" onclick="toggleAdv()"><span class="ic">${catIcon('기본')}</span><b>고급 설정</b><small>평소엔 안 건드려도 돼요</small></button>` : '') +
+    `<div id="adv-tiles" class="tiles hidden" style="grid-column:1/-1">${adv.map(tile).join('')}</div>`;
+  // 모든 묶음의 입력칸을 화면에 만들어 두고(숨김) 저장 때 한꺼번에 읽는다
+  $('#cat-bodies').innerHTML = cats.map(c => `<div class="cat-body hidden" data-cat="${c.name}">${catItems(c.name).join('')}</div>`).join('');
+}
+function showCat(name) {
+  const c = (settings.sections || []).find(x => x.name === name); if (!c) { cat = null; return; }
+  cat = name;
+  $('#cat-tiles').classList.add('hidden'); $('#cat-page').classList.remove('hidden');
+  $('#cat-title').textContent = c.title;
+  const d = $('#cat-desc'); d.classList.toggle('hidden', !c.desc); d.firstElementChild.textContent = c.desc || '';
+  $('#cat-cal').classList.toggle('hidden', name !== '보정');
+  document.querySelectorAll('#cat-bodies .cat-body').forEach(b => b.classList.toggle('hidden', b.dataset.cat !== name || !b.children.length));
+  window.scrollTo(0, 0);
+  if (name === '보정') loadCalibration();
+}
+function toggleAdv() { $('#adv-tiles').classList.toggle('hidden'); }
+function openCat(name) { showCat(name); }
+function closeCat() {
+  cat = null; clearTimeout(calibrationTimer); calibrationRequest++;
+  $('#cat-page').classList.add('hidden'); $('#cat-tiles').classList.remove('hidden');
+  window.scrollTo(0, 0);
+}
+async function openCatFromStatus(name) { go('settings'); try { await loadSettings(); } catch { return; } showCat(name); }
+function read(group, key, spec) {
+  const el = $(`#${group}-${key}`);
+  if (spec.type === 'bool') return el.checked;
+  if (spec.type === 'choice_str') return el.value;
+  return parseInt(el.value, 10);
+}
+async function loadLearn() {
+  const d = await api('/api/curve_learn');
+  $('#learn-list').innerHTML = d.bins.length
+    ? d.bins.map(b => row(b.label, `<b>${b.percent}%</b> <small>${b.samples}번 배움 · ${esc(b.status)}</small>`)).join('')
+    : '<p><small>아직 배운 커브가 없어요. 오파 조향 중 커브에서 핸들을 살짝 돌려 맞춰 주면 배워요.</small></p>';
+}
+function ago(ts) {
+  if (!ts) return '아직 없음';
+  const m = Math.round((Date.now() / 1000 - ts) / 60);
+  return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`;
+}
+// 구글 드라이브: 구글 기기 로그인 (코드 + google.com/device)
+let gdTimer = null;
+async function loadGdrive() {
+  clearTimeout(gdTimer);
+  const d = await api('/api/gdrive');
+  const L = d.login || {};
+  let h;
+  if (!d.client) h = `<p><small>처음 한 번만 구글 클라우드에서 만든 클라이언트 값을 넣어 주세요. 콤마에만 저장돼요.</small></p>
+      <label class="k">클라이언트 ID</label><input id="gd-cid" autocomplete="off">
+      <label class="k">클라이언트 보안 비밀번호</label><input id="gd-sec" autocomplete="off">
+      <button class="b" style="margin-top:10px" onclick="gdSaveClient()">저장</button>`;
+  else if (d.connected) h = row('상태', '<span class="pill ok">연결됨</span>')
+      + '<p><small>주행기록에서 "드라이브로 보내기"를 누르면 내 구글 드라이브의 <b>준파일럿</b> 폴더에 올라가요.</small></p>'
+      + '<button class="b ghost" onclick="gdLogout()">연결 해제</button>';
+  else if (L.state === 'waiting') {
+    h = `<ol style="padding-left:18px;line-height:1.8">
+        <li>아래 <b>코드 복사</b>를 누르세요</li>
+        <li><b>구글 열기</b>를 누르고 로그인하세요</li>
+        <li>코드를 붙여넣고 <b>허용</b>을 누르세요</li></ol>
+      <div style="font-size:34px;font-weight:800;letter-spacing:4px;text-align:center;margin:10px 0">${esc(L.user_code)}</div>
+      <div class="grid2"><button class="b ghost" onclick="navigator.clipboard.writeText('${esc(L.user_code)}').then(() => note('코드를 복사했어요.', 'ok'))">코드 복사</button>
+      <button class="b" onclick="window.open('${esc(L.url)}', '_blank')">구글 열기</button></div>
+      <p><small>${Math.floor(L.expires_in / 60)}분 안에 해 주세요. 허용하면 이 화면이 저절로 '연결됨'으로 바뀌어요.</small></p>`;
+    gdTimer = setTimeout(() => { if (tab === 'link') loadGdrive().catch(() => {}); }, 3000);
+  } else {
+    h = (L.state === 'error' ? `<div class="msg err">${esc(L.error)}</div>` : '')
+      + '<p><small>구글 계정으로 로그인하면 주행기록을 내 드라이브에 바로 올릴 수 있어요. 준파일럿이 만든 파일만 접근해요.</small></p>'
+      + '<button class="b" onclick="gdLogin()">구글 로그인</button>';
+  }
+  $('#gd-box').innerHTML = h;
+}
+async function gdSaveClient() {
+  try {
+    await post('/api/gdrive/client', {client_id: $('#gd-cid').value, client_secret: $('#gd-sec').value});
+    note('저장했어요. 이제 구글 로그인을 눌러 주세요.', 'ok'); loadGdrive();
+  } catch {}
+}
+async function gdLogin() { try { await post('/api/gdrive/login'); loadGdrive(); } catch {} }
+async function gdLogout() {
+  if (!confirm('구글 드라이브 연결을 해제할까요?')) return;
+  try { await post('/api/gdrive/logout'); note('연결을 해제했어요.', 'ok'); loadGdrive(); } catch {}
+}
+async function loadNet() {
+  const d = await api('/api/netlog');
+  const s = d.summary;
+  const hm = t => new Date(t * 1000).toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  const rows = d.events.slice().reverse().map(e => {
+    const bad = e.oper && e.oper !== 'up';
+    const what = bad ? '끊김' : (e.gw_ok === false ? '연결은 됐는데 응답 없음' : '연결됨');
+    const sig = e.signal != null ? ` · 신호 ${e.signal}dBm` : (bad && e.prev_signal != null ? ` · 끊기기 전 신호 ${e.prev_signal}dBm` : '');
+    return `<div><small>${hm(e.t)} ${esc(what)}${esc(e.ssid ? ' · ' + e.ssid : '')}${esc(sig)}${e.freq ? ' · ' + (e.freq > 4000 ? '5GHz' : '2.4GHz') : ''}</small></div>`;
+  }).join('');
+  $('#net-box').innerHTML = `<p>끊긴 횟수 <b>${s.drops}</b>번${s.last_drop ? ' · 마지막 ' + hm(s.last_drop) : ''}${s.gw_fails ? ' · 응답 없음 ' + s.gw_fails + '번' : ''}</p>` + (rows || '<small>아직 기록이 없어요.</small>');
+}
+async function loadNas() {
+  const d = await api('/api/nas');
+  const when = d.last_ok ? ago(d.last_ok) : '아직 없음';
+  $('#nas-box').innerHTML = d.configured
+    ? `<p>연결됨: <b>${esc(d.host)}</b><br><small>마지막 전송 ${esc(when)} · 보낸 기록 ${d.sent}개${d.last_error ? ' · 최근 오류 ' + esc(d.last_error) : ''}</small></p>
+       <button class="b" onclick="nasSync()">지금 보내기</button> <button class="b danger" onclick="nasClear()">연결 끊기</button>`
+    : `<input id="nas-url" type="password" placeholder="NAS 업로드(ingest) 주소 붙여 넣기" style="width:100%"> <button class="b" onclick="nasSave()">저장</button>`;
+}
+async function nasSave() { try { await post('/api/nas', {url: $('#nas-url').value}); note('저장했어요.', 'ok'); } catch {} loadNas(); }
+async function nasClear() { try { await post('/api/nas', {clear: true}); } catch {} loadNas(); }
+async function nasSync() { try { const r = await post('/api/nas/sync', {}); note(r.sent ? `${r.sent}개 보냈어요.` : '보낼 기록이 없어요.', 'ok'); } catch {} loadNas(); }
+async function loadAi() {
+  const d = await api('/api/style');
+  const st = x => x.pct >= 100 ? '배움 완료' : `${x.n}/${x.need}번 모으는 중`;
+  const accel = d.launch.name ? d.launch.name : '아직 몰라요';
+  $('#style-list').innerHTML = [
+    row('커브에서 편한 속도', d.curve.value ? `<b>횡가속도 ${d.curve.value}</b> <small>${st(d.curve)}</small>` : `<small>${st(d.curve)}</small>`),
+    row('앞차 따라가는 간격', d.gap.seconds ? `<b>${d.gap.seconds}초 (${d.gap.level}단)</b> <small>${st(d.gap)}</small>` : `<small>${st(d.gap)}</small>`),
+    row('출발할 때 가속', `<b>${esc(accel)}</b> <small>${st(d.launch)}</small>`),
+  ].join('');
+  const ap = d.applied || {};
+  const parts = [];
+  if (ap.long_gap) parts.push(`차간거리 ${ap.long_gap}단`);
+  if (ap.long_accel !== undefined) parts.push(`가속 반응 ${['천천히', '보통', '빠름'][ap.long_accel]}`);
+  $('#style-applied').textContent = parts.length ? `최근에 맞춘 설정: ${parts.join(' · ')} (${ago(ap.at)})` : '아직 맞춘 설정은 없어요.';
+}
+async function resetStyle() {
+  if (!await confirmReset('내 운전 학습')) return;
+  try { await post('/api/style/reset', {}); note('배운 내용을 지웠어요.', 'ok'); loadAi(); } catch {}
+}
+async function resetCruiseLearn() {
+  if (!await confirmReset('크루즈 학습')) return;
+  try { await post('/api/cruise_learn/reset', {}); note('학습 내용을 지웠어요.', 'ok'); loadAi(); } catch {}
+}
+async function resetLearn() {
+  if (!await confirmReset('코너 조향 학습')) return;
+  try { await post('/api/curve_learn/reset', {}); note('학습 내용을 지웠어요.', 'ok'); loadAi(); } catch {}
+}
+async function saveSettings() {
+  const body = {official:{}, junpilot:{}};
+  for (const [k, s] of Object.entries(settings.official)) { const v = read('o', k, s); if (v !== s.value) body.official[k] = v; }
+  for (const [k, s] of Object.entries(settings.junpilot)) { const v = read('j', k, s); if (v !== s.value) body.junpilot[k] = v; }
+  if (!Object.keys(body.official).length && !Object.keys(body.junpilot).length) return note('바뀐 값이 없어요.', 'info');
+  try { await post('/api/settings', body); note('저장해서 장치에 반영했어요.', 'ok'); loadSettings(); } catch {}
+}
+async function saveDrive() {
+  try { await post('/api/drive', {url: $('#drv-url').value, secret: $('#drv-secret').value}); note('구글 드라이브 연결을 저장했어요.', 'ok'); } catch {}
+}
+async function resetCalib() {
+  if (!confirm('캘리브레이션을 초기화할까요?\n다음 주행에서 곧게 몇 분 달리면 다시 맞춰져요.')) return;
+  try { await post('/api/calibration/reset'); note('캘리브레이션을 초기화했어요. 곧게 몇 분 달리면 다시 맞춰져요.', 'ok'); loadCalibration(); } catch {}
+}
+async function reboot() { if (confirm('장치를 재부팅할까요?')) { try { await post('/api/reboot'); note('재부팅하고 있어요…', 'progress'); } catch {} } }
+async function unpair() { if (confirm('이 기기 연결을 해제할까요?')) { try { await post('/api/unpair'); showPair(); } catch {} } }
+
+// 관리 페이지에 들어오면 한 번 조용히 새 버전 확인 (결과는 상태 탭 업데이트 칸과 버튼 색으로 보여줌)
+async function autoCheckUpdate() {
+  try {
+    const s = await api('/api/status');
+    const d = s.device;
+    if (s.onroad || d.UpdateAvailable || /checking|downloading|finalizing/.test(d.UpdaterState || '')) return;
+    const j = await post('/api/update/check');
+    if (!j.ok) return;
+    for (let i = 0; i < 20; i++) {  // 확인은 보통 몇 초~수십 초
+      await new Promise(r => setTimeout(r, 3000));
+      if (tab === 'status') { try { await loadStatus(); } catch {} }
+      const st = (await api('/api/status')).device.UpdaterState || '';
+      if (i > 1 && !/checking/.test(st)) break;
+    }
+  } catch {}
+}
+async function start() {
+  const p = await fetch('/api/ping').then(r => r.json()).catch(() => ({}));
+  if (!p.paired) return showPair();
+  $('#pair').classList.add('hidden'); $('#nav').classList.remove('hidden');
+  go(tab);
+  autoCheckUpdate();
+}
+start();
+</script>
+</body>
+</html>

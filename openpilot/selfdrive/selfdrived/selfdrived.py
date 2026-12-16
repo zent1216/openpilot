@@ -19,6 +19,7 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.selfdrive.car.car_events import CarEvents
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.events import Events, ET
+import openpilot.selfdrive.selfdrived.events as events_mod
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
@@ -44,6 +45,19 @@ AlertLevel = log.DriverMonitoringState.AlertLevel
 MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
+
+
+# 준파일럿: 4단계 → 화면용 3단계 성향 (1: 가깝게, 2·3: 보통, 4: 멀게)
+# 준파일럿: 차간거리(초)는 단계로 정하고, 성향(가속 반응)은 '롱컨 가속 반응' 설정으로 (0 천천히, 1 보통, 2 빠름)
+JP_ACCEL_PERSONALITY = {0: 2, 1: 1, 2: 0}  # → relaxed / standard / aggressive
+
+
+def jp_accel_personality() -> int:
+  try:
+    from openpilot.junpilot import store
+    return JP_ACCEL_PERSONALITY.get(int(store.get_settings().get("long_accel", 1)), 1)
+  except Exception:
+    return 1
 
 
 class SelfdriveD:
@@ -127,10 +141,32 @@ class SelfdriveD:
     self.logged_comm_issue = None
     self.not_running_prev = None
     self.personality = self._personality_param = self.params.get("LongitudinalPersonality", return_default=True)
+    # 준파일럿: PV5 롱컨은 순정처럼 차간거리 4단계 (0이면 오파 원래 3단계)
+    self.jp_gap = 0
+    self.jp_long_gap = None
+    if self.CP.carFingerprint == "KIA_PV5" and self.CP.openpilotLongitudinalControl:
+      try:
+        from openpilot.junpilot import long_gap, store
+        st = store.get_settings()
+        self.jp_gap = long_gap.start_gap(st)  # '그대로 두기'면 마지막 단계, 아니면 정한 단계
+        if int(st.get("long_gap", 0) or 0) != self.jp_gap:
+          store.set_settings({"long_gap": self.jp_gap})  # 지금 단계로 저장 (관리 페이지 표시·되돌림 방지)
+        self.jp_long_gap = long_gap.LongGap(self.jp_gap)
+      except Exception:
+        cloudlog.exception("junpilot long gap init")
+        self.jp_gap = 4
+        try:
+          from openpilot.junpilot import long_gap
+          self.jp_long_gap = long_gap.LongGap(4)
+        except Exception:
+          self.jp_long_gap = None  # 모듈을 못 읽으면 단계 맞추기 없이 4단 고정 (아래 예전 3단계 코드로 가지 않게 jp_gap은 4)
+      self.personality = jp_accel_personality()
+    events_mod.JP_GAP_NOW[0] = self.jp_gap
     self.recalibrating_seen = False
     self.startup_cruise_checked = False
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
+    self.jp_dm_was_enabled = True
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
@@ -216,31 +252,54 @@ class SelfdriveD:
 
     # Handle DM
     if not self.CP.notCar:
-      # Block engaging until lockout times out or ignition reset
-      if self.sm['driverMonitoringState'].lockout and not self.dm_lockout_set:
-        self.params.put_bool("DriverTooDistracted", True)
-        self.dm_lockout_set = True
-      elif not self.sm['driverMonitoringState'].lockout and self.dm_lockout_set:
-        self.params.remove("DriverTooDistracted")
-        self.dm_lockout_set = False
-      # No entry conditions
-      if self.sm['driverMonitoringState'].lockout or self.sm['driverMonitoringState'].alwaysOnLockout:
+      # 준파일럿 PV5: 순정 정전식 핸들 감지를 쓰는 차량은 설정에서
+      # 오픈파일럿 DM의 경고·해제·잠금을 한번에 켜고 끌 수 있다.
+      if self.sm.frame % 100 == 0:  # 실행 중 변경이 1초 안에 반영되도록 설정을 다시 읽음
+        try:
+          from openpilot.junpilot import store
+          self.jp_dm_enabled = bool(store.get_settings().get("op_dm_alerts", False))
+        except Exception:
+          self.jp_dm_enabled = True  # 설정을 읽지 못한 경우에만 기존 안전 동작 유지
+      jp_dm_enabled = self.CP.carFingerprint != "KIA_PV5" or getattr(self, "jp_dm_enabled", True)
+
+      if jp_dm_enabled:
+        # Block engaging until lockout times out or ignition reset
+        if self.sm['driverMonitoringState'].lockout and not self.dm_lockout_set:
+          self.params.put_bool("DriverTooDistracted", True)
+          self.dm_lockout_set = True
+        elif not self.sm['driverMonitoringState'].lockout and self.dm_lockout_set:
+          self.params.remove("DriverTooDistracted")
+          self.dm_lockout_set = False
+        # No entry conditions
+        if self.sm['driverMonitoringState'].lockout:
+          self.events.add(EventName.tooDistracted)
+        # Alerts
+        vision_dm = self.sm['driverMonitoringState'].activePolicy == MonitoringPolicy.vision
+        if self.sm['driverMonitoringState'].alertLevel == AlertLevel.one:
+          self.events.add(EventName.driverDistracted1 if vision_dm else EventName.driverUnresponsive1)
+        elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.two:
+          self.events.add(EventName.driverDistracted2 if vision_dm else EventName.driverUnresponsive2)
+        elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.three:
+          self.events.add(EventName.driverDistracted3 if vision_dm else EventName.driverUnresponsive3)
+        # Warn consistent DM uncertainty
+        if self.sm['driverMonitoringState'].visionPolicyState.uncertainOffroadAlertPercent >= 100 and not self.dm_uncertain_alerted:
+          set_offroad_alert("Offroad_DriverMonitoringUncertain", True)
+          self.dm_uncertain_alerted = True
+      else:
+        # 끄는 즉시 이전 DM 잠금과 불확실성 경고도 남지 않게 정리한다.
+        if self.dm_lockout_set or self.jp_dm_was_enabled:
+          self.params.remove("DriverTooDistracted")
+          self.dm_lockout_set = False
+        if self.dm_uncertain_alerted or self.jp_dm_was_enabled:
+          set_offroad_alert("Offroad_DriverMonitoringUncertain", False)
+          self.dm_uncertain_alerted = False
+      self.jp_dm_was_enabled = jp_dm_enabled
+      # 1.0 항상 켜진 졸음 감지: '오파 운전자 경고' 설정과 상관없이 늘 켬 (순정 핸들 감지는 손만 대고 졸면 못 잡음)
+      if self.sm['driverMonitoringState'].alwaysOnLockout:
         self.events.add(EventName.tooDistracted)
-      # Alerts
       if self.sm.updated['driverMonitoringState'] and self.sm['driverMonitoringState'].visionPolicyState.alwaysOnSleep.warning and \
          self.sm['driverMonitoringState'].alertLevel == AlertLevel.none:
         self.events.add(EventName.sleepWarning)
-      vision_dm = self.sm['driverMonitoringState'].activePolicy == MonitoringPolicy.vision
-      if self.sm['driverMonitoringState'].alertLevel == AlertLevel.one:
-        self.events.add(EventName.driverDistracted1 if vision_dm else EventName.driverUnresponsive1)
-      elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.two:
-        self.events.add(EventName.driverDistracted2 if vision_dm else EventName.driverUnresponsive2)
-      elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.three:
-        self.events.add(EventName.driverDistracted3 if vision_dm else EventName.driverUnresponsive3)
-      # Warn consistent DM uncertainty
-      if self.sm['driverMonitoringState'].visionPolicyState.uncertainOffroadAlertPercent >= 100 and not self.dm_uncertain_alerted:
-        set_offroad_alert("Offroad_DriverMonitoringUncertain", True)
-        self.dm_uncertain_alerted = True
 
     # Add car events, ignore if CAN isn't valid
     if CS.canValid:
@@ -254,9 +313,10 @@ class SelfdriveD:
           self.events.add(EventName.pcmEnable)
 
       # Disable on rising edge of accelerator or brake. Also disable on brake when speed > 0
+      lat_only = self.car_events.lat_only  # 준파일럿: 조향만 모드에서는 브레이크로 끄지 않음
       if (CS.gasPressed and not self.CS_prev.gasPressed and self.disengage_on_accelerator) or \
-        (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill)) or \
-        (CS.regenBraking and (not self.CS_prev.regenBraking or not CS.standstill)):
+        (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill) and not lat_only) or \
+        (CS.regenBraking and (not self.CS_prev.regenBraking or not CS.standstill) and not lat_only):
         self.events.add(EventName.pedalPressed)
 
       # Audible alert when stock cruise was already on at startup, since openpilot will cancel it
@@ -467,8 +527,34 @@ class SelfdriveD:
       if self.sm['modelV2'].frameDropPerc > 1 and not big_model_settling:
         self.events.add(EventName.modeldLagging)
 
+    # 준파일럿 (PV5): 핸들 한계를 넘는 급커브 미리 알림 (표시 전용)
+    if self.CP.carFingerprint == "KIA_PV5":
+      try:
+        from openpilot.junpilot import sharp_curve
+        if not hasattr(self, "jp_sharp"):
+          self.jp_sharp = sharp_curve.SharpCurve()
+        md = self.sm['modelV2']
+        need = sharp_curve.needed_angle(md.orientationRate.t, md.orientationRate.z, md.velocity.x,
+                                        self.CP.wheelbase, self.CP.steerRatio) if self.sm.valid['modelV2'] else 0.0
+        if self.jp_sharp.update(DT_CTRL, need, CS.vEgo, self.enabled and self.sm['carControl'].latActive,
+                                CS.leftBlinker or CS.rightBlinker):
+          self.events.add(EventName.junpilotSharpCurve)
+      except Exception:
+        pass
+
     # Decrement personality on distance button press
-    if self.CP.openpilotLongitudinalControl:
+    if self.CP.openpilotLongitudinalControl and self.jp_long_gap is not None:
+      # 준파일럿 (PV5): 순정처럼 4단계. 시작 단계를 지키고 카메라(순정) 단계를 그쪽으로 맞춘 뒤 카메라를 따라감 (junpilot/long_gap.py)
+      pressed = any(not be.pressed and be.type == ButtonType.gapAdjustCruise for be in CS.buttonEvents)
+      save, alert = self.jp_long_gap.update(DT_CTRL, int(getattr(CS, "junpilotCruiseGap", 0)), pressed, self.enabled)
+      if save:
+        self.jp_gap = self.jp_long_gap.gap
+        from openpilot.junpilot import store
+        store.set_settings({"long_gap": self.jp_gap})
+        events_mod.JP_GAP_NOW[0] = self.jp_gap
+        if alert:
+          self.events.add(EventName.personalityChanged)
+    elif self.CP.openpilotLongitudinalControl and not self.jp_gap:
       if any(not be.pressed and be.type == ButtonType.gapAdjustCruise for be in CS.buttonEvents):
         self.personality = (self.personality - 1) % 3
         self.params.put('LongitudinalPersonality', self.personality)
@@ -544,6 +630,7 @@ class SelfdriveD:
     ss.state = self.state_machine.state
     ss.engageable = not self.events.contains(ET.NO_ENTRY)
     ss.personality = self.personality
+    ss.junpilotGap = self.jp_gap
 
     ss.alertText1 = self.AM.current_alert.alert_text_1
     ss.alertText2 = self.AM.current_alert.alert_text_2
@@ -585,6 +672,18 @@ class SelfdriveD:
       personality = self.params.get("LongitudinalPersonality", return_default=True)
       if personality != self._personality_param:
         self.personality = self._personality_param = personality
+      if self.jp_gap:
+        try:
+          from openpilot.junpilot import store
+          g = int(store.get_settings().get("long_gap", self.jp_gap))
+          if 1 <= g <= 4 and g != self.jp_gap:  # 관리 페이지에서 바꾼 값 → 그 단계로, 카메라도 다시 맞춤
+            self.jp_gap = g
+            if self.jp_long_gap is not None:
+              self.jp_long_gap.set_gap(g)
+            events_mod.JP_GAP_NOW[0] = g
+          self.personality = jp_accel_personality()
+        except Exception:
+          pass
       time.sleep(0.1)
 
   def run(self):

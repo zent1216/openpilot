@@ -9,6 +9,7 @@ from openpilot.common.swaglog import cloudlog
 # WARNING: imports outside of constants will not trigger a rebuild
 from openpilot.selfdrive.modeld.constants import index_function, ModelConstants
 from openpilot.selfdrive.controls.radard import _LEAD_ACCEL_TAU
+from openpilot.junpilot import long_safety
 
 if __name__ == '__main__':  # generating code
   from acados.acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver
@@ -80,6 +81,16 @@ def get_T_FOLLOW(personality=log.LongitudinalPersonality.standard):
     return 1.25
   else:
     raise NotImplementedError("Longitudinal personality not supported")
+
+# 준파일럿: 순정처럼 차간거리 4단계 (계기판 막대 1~4칸). 단계 → 차간 시간(초). 단계가 있으면 성격 대신 이 값
+JP_GAP_T_FOLLOW = {1: 0.6, 2: 1.0, 3: 1.45, 4: 1.9}
+# 준파일럿: 가까운 단계는 멈췄을 때·저속 간격(기본 6m)도 줄임 → 1단계 4m, 2단계 5m (앞차를 그만큼 멀리 있는 것처럼 계산)
+JP_GAP_STOP_SHIFT = {1: 2.0, 2: 1.0}
+# 준파일럿 '감속 시작' (0 일찍 부드럽게, 1 보통, 2 늦게=예전): 앞차에 다가가는 중이면 간격(초)을 잠깐 늘려 감속을 일찍 시작.
+# 다가가는 속도 4m/s(약 15km/h)에서 최대치, 다가가지 않으면 0 → 따라갈 때 간격은 그대로
+JP_DECEL_EXTRA_T = {0: 0.8, 1: 0.4, 2: 0.0}
+JP_DECEL_CLOSING_FULL = 4.0
+
 
 def get_stopped_equivalence_factor(v_lead, brake=COMFORT_BRAKE):
   return (v_lead**2) / (2 * brake)
@@ -216,12 +227,15 @@ def gen_long_ocp():
 
 class LongitudinalMpc:
   def __init__(self, dt=DT_MDL):
+    self.jp_night = False  # 준파일럿: 야간 여부 (planner가 1초마다 갱신)
     self.dt = dt
     self.solver = AcadosOcpSolverCython(MODEL_NAME, ACADOS_SOLVER_TYPE, N)
     self.reset()
     self.source = LongitudinalPlanSource.cruise
 
   def reset(self):
+    self.jp_extra_t = 0.0
+    self.t_follow_eff = get_T_FOLLOW()
     self.solver.reset()
 
     self.x_sol = np.zeros((N+1, X_DIM))
@@ -308,6 +322,8 @@ class LongitudinalMpc:
     v_lead = np.clip(v_lead, 0.0, 1e8)
     a_lead = np.clip(a_lead, -10., 5.)
 
+    # 준파일럿: 앞차가 확실히 감속 중이면 감속이 이어진다고 보고 계산 (급제동에 더 빨리 반응)
+    a_lead_tau = long_safety.lead_accel_tau(float(a_lead), float(a_lead_tau))
     # radar only lead traj estimate
     a_radar = a_lead * np.exp(-a_lead_tau * (T_IDXS**2) / 2.)
     radar_xv = self.integrate_lead(x_lead, v_lead, a_radar)
@@ -330,8 +346,21 @@ class LongitudinalMpc:
 
     return radar_xv
 
-  def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard):
-    t_follow = get_T_FOLLOW(personality)
+  def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard, jp_gap=0, jp_decel=2):
+    t_follow = JP_GAP_T_FOLLOW.get(jp_gap) or get_T_FOLLOW(personality)
+    # 준파일럿: 야간(해 진 뒤)·30km/h 이상에서는 최소 1.0초 간격
+    t_follow = long_safety.night_t_follow(t_follow, self.x0[1], self.jp_night)
+    if jp_gap and radarstate.leadOne.present:
+      closing = max(self.x0[1] - radarstate.leadOne.vLead, 0.0)
+      # 충돌까지 남은 시간이 짧을 때만 간격을 늘려 감속 시작 (멀리서부터 미리 줄이는 답답함 방지)
+      extra = (JP_DECEL_EXTRA_T.get(jp_decel, 0.0) * min(closing / JP_DECEL_CLOSING_FULL, 1.0) *
+               long_safety.early_decel_factor(jp_decel, radarstate.leadOne.dRel, closing))
+    else:
+      extra = 0.0
+    # 간격이 갑자기 바뀌지 않게 (늘릴 때 초당 0.5초, 줄일 때 초당 0.3초까지)
+    self.jp_extra_t = float(np.clip(extra, self.jp_extra_t - 0.3 * DT_MDL, self.jp_extra_t + 0.5 * DT_MDL))
+    t_follow += self.jp_extra_t
+    self.t_follow_eff = float(t_follow)
 
     lead_xv_0 = self.process_lead(modelV2.leadsV3[0] if modelV2 is not None else None, radarstate.leadOne)
     lead_xv_1 = self.process_lead(modelV2.leadsV3[1] if modelV2 is not None else None, radarstate.leadTwo)
@@ -342,7 +371,7 @@ class LongitudinalMpc:
     lead_0_obstacle = lead_xv_0[:,0] + get_stopped_equivalence_factor(lead_xv_0[:,1])
     lead_1_obstacle = lead_xv_1[:,0] + get_stopped_equivalence_factor(lead_xv_1[:,1])
 
-    x_obstacles = np.column_stack([lead_0_obstacle, lead_1_obstacle])
+    x_obstacles = np.column_stack([lead_0_obstacle, lead_1_obstacle]) + JP_GAP_STOP_SHIFT.get(jp_gap, 0.0)
     self.source = MPC_SOURCES[np.argmin(x_obstacles[0])]
 
     self.yref[:,:] = 0.0

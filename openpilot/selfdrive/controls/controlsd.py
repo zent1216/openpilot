@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import math
+import os
+import time
 from numbers import Number
 
 from openpilot.cereal import log
@@ -19,7 +21,7 @@ from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, S
 from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurvature
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
-from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
+from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS, LAT_SMOOTH_SECONDS_ANGLE
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 State = log.SelfdriveState.OpenpilotState
@@ -40,8 +42,16 @@ class Controls:
 
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'], poll='selfdriveState')
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'radarState'], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
+
+    # 준파일럿: 순정 크루즈(PCM) 차량에서 설정속도 자동 조절
+    from openpilot.junpilot.gap import AutoGap
+    from openpilot.junpilot.speed import SpeedPlanner
+    # 롱컨에서도 만든다: 커브·단속 감속 목표를 롱컨 크루즈 상한으로 씀 (예전엔 롱컨이면 안 만들어서 단속 감속이 빠졌음)
+    self.jp_speed = SpeedPlanner()
+    self.jp_gap = AutoGap()
+    self._jp_steer = (1.0, 0.0, 0)
 
     self.steer_limited_by_safety = False
     self.curvature = 0.0
@@ -61,6 +71,231 @@ class Controls:
       self.LaC = LatControlPID(self.CP, self.CI, DT_CTRL)
     elif self.CP.lateralTuning.which() == 'torque':
       self.LaC = LatControlTorque(self.CP, self.CI, DT_CTRL)
+
+  def jp_curve_learn(self):
+    """커브 자가 학습 (설정에서 끄면 None). 설정·초기화 요청은 1초에 한 번만 확인."""
+    self._jp_learn_n = getattr(self, "_jp_learn_n", 0) - 1
+    if self._jp_learn_n <= 0:
+      self._jp_learn_n = 100
+      try:
+        from openpilot.junpilot.store import get_settings
+        self._jp_learn_on = bool(get_settings().get("curve_learn", True))
+        if self._jp_learn_on and not hasattr(self, "_jp_learner"):
+          from openpilot.junpilot.curve_learn import CurveLearner
+          self._jp_learner = CurveLearner()
+        if self._jp_learn_on and os.path.exists(self._jp_learner.path + ".reset"):  # 관리 화면에서 초기화 요청
+          os.remove(self._jp_learner.path + ".reset")
+          self._jp_learner.reset()
+      except Exception:
+        self._jp_learn_on = False
+    return self._jp_learner if self._jp_learn_on else None
+
+  def jp_close_lead_center(self, CS, model_v2) -> float:
+    """근접 앞차 차로 중앙 유지 보정 곡률 (설정에서 끄면 0). 입력이 이상하면 0."""
+    self._jp_center_n = getattr(self, "_jp_center_n", 0) - 1
+    if self._jp_center_n <= 0:
+      self._jp_center_n = 100
+      try:
+        from openpilot.junpilot.store import get_settings
+        self._jp_center_on = bool(get_settings().get("close_lead_center", True))
+      except Exception:
+        self._jp_center_on = False
+    if not getattr(self, "_jp_center_on", False):
+      return 0.0
+    try:
+      if not hasattr(self, "_jp_center"):
+        from openpilot.junpilot.close_lead_center import CloseLeadCentering
+        self._jp_center = CloseLeadCentering()
+      lines, probs = model_v2.laneLines, model_v2.laneLineProbs
+      if len(lines) < 3 or len(probs) < 3 or len(lines[1].y) == 0 or len(lines[2].y) == 0:
+        self._jp_center.reset()
+        return 0.0
+      lead = self.sm['radarState'].leadOne if self.sm.valid['radarState'] else None
+      blocked = bool(CS.steeringPressed or CS.leftBlinker or CS.rightBlinker or
+                     model_v2.meta.laneChangeState != LaneChangeState.off)
+      return self._jp_center.update(DT_CTRL, CS.vEgo, bool(lead is not None and lead.present),
+                                    float(lead.dRel) if lead is not None else 0.0,
+                                    float(lines[1].y[0]), float(lines[2].y[0]), float(probs[1]), float(probs[2]), blocked)
+    except Exception:
+      return 0.0
+
+  def _jp_route(self) -> str:
+    v = self.params.get("CurrentRoute")
+    return v.decode() if isinstance(v, bytes) else (v or "")
+
+  def jp_shadow(self, CS, CC, model_v2):
+    """쉐도잉 기록: 모델이 하려던 것 vs 내가 한 조작을 0.1초마다 한 줄 (설정에서 끄면 멈춤). 오류가 나도 주행엔 영향 없음."""
+    try:
+      self._jp_sh_n = getattr(self, "_jp_sh_n", 0) - 1
+      if self._jp_sh_n <= 0:
+        self._jp_sh_n = 100
+        from openpilot.junpilot.store import get_settings
+        self._jp_sh_on = bool(get_settings().get("shadow_log", True))
+        if self._jp_sh_on and not hasattr(self, "_jp_sh"):
+          from openpilot.junpilot.shadow_log import ShadowLog
+          self._jp_sh = ShadowLog(self._jp_route)
+      if not getattr(self, "_jp_sh_on", False) or CS.vEgo < 0.5:
+        return
+      from openpilot.junpilot.cruise_learn import max_curvature
+      lead = self.sm['radarState'].leadOne if self.sm.valid['radarState'] else None
+      present = bool(lead is not None and lead.present)
+      lines = model_v2.laneLines
+      # 위치: 제어 루프에 영향이 없도록 따로 구독하고, 1초에 한 번만 읽음
+      if not hasattr(self, "_jp_gps_sm"):
+        self._jp_gps_sm = messaging.SubMaster(['gpsLocationExternal'])
+        self._jp_gps = (0.0, 0.0, 0.0)
+        self._jp_gps_t = 0.0
+      if time.monotonic() - self._jp_gps_t >= 1.0:
+        self._jp_gps_t = time.monotonic()
+        self._jp_gps_sm.update(0)
+        g = self._jp_gps_sm['gpsLocationExternal']
+        self._jp_gps = (float(g.latitude), float(g.longitude), float(g.bearingDeg)) if self._jp_gps_sm.valid['gpsLocationExternal'] and g.hasFix else (0.0, 0.0, 0.0)
+      self._jp_sh.update(time.monotonic(), {
+        "v": float(CS.vEgo), "a": float(CS.aEgo), "steer_deg": float(CS.steeringAngleDeg), "curv": float(self.curvature),
+        "curv_model": float(model_v2.action.desiredCurvature), "a_model": float(model_v2.action.desiredAcceleration),
+        "k_ahead": max_curvature(list(model_v2.velocity.x), list(model_v2.orientationRate.z)),
+        "drv_tq": float(CS.steeringTorque), "brake": int(CS.brakePressed), "gas": int(CS.gasPressed),
+        "blinker": int(CS.leftBlinker) + 2 * int(CS.rightBlinker), "lat": int(CC.latActive), "long": int(CC.longActive),
+        "cruise": int(CS.cruiseState.enabled), "set_kph": float(CS.cruiseState.speed) * 3.6,
+        "lead": int(present), "d_rel": float(lead.dRel) if present else 0.0, "v_rel": float(lead.vRel) if present else 0.0,
+        "lane_l": float(lines[1].y[0]) if len(lines) > 2 and len(lines[1].y) else 0.0,
+        "lane_r": float(lines[2].y[0]) if len(lines) > 2 and len(lines[2].y) else 0.0,
+        "steer_pressed": int(CS.steeringPressed), "gap": int(getattr(CS, "junpilotCruiseGap", 0) or 0),
+        "lat_deg": self._jp_gps[0], "lon_deg": self._jp_gps[1], "bearing": self._jp_gps[2]})
+    except Exception:
+      pass
+
+  def jp_drive_style(self, CS, CC):
+    """내 운전 학습: 크루즈를 안 쓰고 직접 속도를 정할 때만 습관을 모은다. 오류가 나도 주행엔 영향 없음."""
+    try:
+      self._jp_style_n = getattr(self, "_jp_style_n", 0) - 1
+      if self._jp_style_n <= 0:
+        self._jp_style_n = 100
+        from openpilot.junpilot.store import get_settings
+        self._jp_style_on = bool(get_settings().get("style_learn", True))
+        if self._jp_style_on and not hasattr(self, "_jp_style"):
+          from openpilot.junpilot.drive_style import DriveStyle
+          self._jp_style = DriveStyle()
+        if hasattr(self, "_jp_style") and os.path.exists(self._jp_style.path + ".reset"):
+          os.remove(self._jp_style.path + ".reset")
+          self._jp_style.reset()
+      if not getattr(self, "_jp_style_on", False):
+        return
+      lead = self.sm['radarState'].leadOne if self.sm.valid['radarState'] else None
+      present = bool(lead is not None and lead.present)
+      # 롱컨(크루즈)을 쓰는 동안은 내 습관이 아니므로 배우지 않음
+      manual = not (CC.longActive or CS.cruiseState.enabled)
+      now = time.monotonic()
+      self._jp_style.update(now, CS.vEgo, CS.aEgo, 0.0, manual, bool(CS.brakePressed),
+                            bool(CS.leftBlinker or CS.rightBlinker), bool(CS.standstill), present,
+                            float(lead.dRel) if present else 0.0, float(lead.vRel) if present else 0.0,
+                            curvature=float(self.curvature))
+      self._jp_style.maybe_save(now)
+      self._jp_style.maybe_apply(now, CS.vEgo)
+    except Exception:
+      pass
+
+  def jp_lane_center(self, CS, model_v2, model_curv: float, hold: bool) -> float:
+    """차로 가운데 맞추기 보정 곡률 (설정에서 끄면 0). 입력이 이상하면 0."""
+    try:
+      self._jp_lane_n = getattr(self, "_jp_lane_n", 0) - 1
+      if self._jp_lane_n <= 0:
+        self._jp_lane_n = 100
+        from openpilot.junpilot.store import get_settings
+        s = get_settings()
+        self._jp_lane_on = bool(s.get("lane_center", True))
+        self._jp_lane_off = int(s.get("lane_offset", 0)) / 100.0
+        if not hasattr(self, "_jp_lane"):
+          from openpilot.junpilot.lane_center import LaneCenter
+          self._jp_lane = LaneCenter()
+          self._jp_lane_save = 0
+        self._jp_lane_save += 1
+        if self._jp_lane_save >= 60:  # 1분마다 최근 주행 상태를 관리 화면용으로 저장
+          self._jp_lane_save = 0
+          st = self._jp_lane.stats()
+          if st is not None:
+            from openpilot.junpilot import store
+            store.save("lane_center.json", dict(st, on=self._jp_lane_on, offset_cm=round(self._jp_lane_off * 100)))
+      lines, probs = model_v2.laneLines, model_v2.laneLineProbs
+      if len(lines) < 3 or len(probs) < 3 or len(lines[1].y) == 0 or len(lines[2].y) == 0:
+        return 0.0
+      ly, ry = float(lines[1].y[0]), float(lines[2].y[0])
+      if not (math.isfinite(ly) and math.isfinite(ry) and math.isfinite(model_curv)):
+        return 0.0
+      lane_change = model_v2.meta.laneChangeState != LaneChangeState.off
+      return self._jp_lane.update(DT_CTRL, CS.vEgo, True, self._jp_lane_on, self._jp_lane_off, ly, ry,
+                                  float(probs[1]), float(probs[2]), model_curv, bool(CS.leftBlinker or CS.rightBlinker),
+                                  lane_change, bool(CS.steeringPressed or hold))
+    except Exception:
+      return 0.0
+
+  def jp_lane_learn(self, CS, model_v2, model_curv: float, lat_active: bool) -> float:
+    """차로 가운데 학습 보정 곡률 (설정에서 끄면 0). 입력이 이상하면 0."""
+    try:
+      self._jp_ll_n = getattr(self, "_jp_ll_n", 0) - 1
+      if self._jp_ll_n <= 0:
+        self._jp_ll_n = 100
+        from openpilot.junpilot import store
+        self._jp_ll_on = bool(store.get_settings().get("center_learn", True))
+        if not hasattr(self, "_jp_ll"):
+          from openpilot.junpilot.lane_learn import LaneLearn
+          self._jp_ll = LaneLearn(store.load("lane_learn.json", None))
+          self._jp_ll_save = 0
+        path = store._path("lane_learn.json.reset")
+        if os.path.exists(path):  # 관리 화면에서 초기화 요청
+          os.remove(path)
+          self._jp_ll.reset_bins()
+        self._jp_ll_save += 1
+        if self._jp_ll_save >= 60 and self._jp_ll.dirty:  # 1분마다 배운 값 저장 (다음 주행에도 씀)
+          self._jp_ll_save = 0
+          self._jp_ll.dirty = False
+          store.save("lane_learn.json", self._jp_ll.to_dict())
+      ll = getattr(self, "_jp_ll", None)
+      if ll is None:
+        return 0.0
+      lines, probs = model_v2.laneLines, model_v2.laneLineProbs
+      if len(lines) < 3 or len(probs) < 3 or len(lines[1].y) == 0 or len(lines[2].y) == 0 or not math.isfinite(model_curv):
+        return ll.update(DT_CTRL, CS.vEgo, False, self._jp_ll_on, 0.0, [], [], [], [], 0.0, 0.0, False, False, False)
+      lane_change = model_v2.meta.laneChangeState != LaneChangeState.off
+      return ll.update(DT_CTRL, CS.vEgo, lat_active, self._jp_ll_on, model_curv,
+                       list(lines[1].x), list(lines[1].y), list(lines[2].x), list(lines[2].y),
+                       float(probs[1]), float(probs[2]), bool(CS.leftBlinker or CS.rightBlinker), lane_change,
+                       bool(CS.steeringPressed))
+    except Exception:
+      return 0.0
+
+  def jp_steer_stock(self) -> bool:
+    """순정 조향(준파일럿 조향 보정 모두 끔). 1초에 한 번만 설정을 읽고, 못 읽으면 순정으로 둔다."""
+    self._jp_stock_n = getattr(self, "_jp_stock_n", 0) - 1
+    if self._jp_stock_n <= 0:
+      self._jp_stock_n = 100
+      try:
+        from openpilot.junpilot.store import get_settings
+        self._jp_stock = bool(get_settings().get("steer_stock", True))
+      except Exception:
+        self._jp_stock = True
+    return getattr(self, "_jp_stock", True)
+
+  def jp_steer_scale(self) -> float:
+    from openpilot.junpilot.store import steer_tuning
+    scale, off, n = self._jp_steer
+    if n <= 0:  # 1초에 한 번만 파일을 읽음
+      scale, off = steer_tuning()
+      n = 100
+    self._jp_steer = (scale, off, n - 1)
+    return scale
+
+  def jp_driver_monitoring_enabled(self) -> bool:
+    """PV5에서 오픈파일럿 DM 강제감속을 적용할지 1초마다 확인."""
+    self._jp_dm_n = getattr(self, "_jp_dm_n", 0) - 1
+    if self._jp_dm_n <= 0:
+      self._jp_dm_n = 100
+      try:
+        from openpilot.junpilot.store import get_settings
+        self._jp_dm_enabled = bool(get_settings().get("op_dm_alerts", False))
+      except Exception:
+        self._jp_dm_enabled = True
+    return self.CP.carFingerprint != "KIA_PV5" or getattr(self, "_jp_dm_enabled", True)
 
   def update(self):
     self.sm.update(15)
@@ -83,7 +318,7 @@ class Controls:
     self.curvature = -self.VM.calc_curvature(steer_angle_without_offset, CS.vEgo, lp.roll)
 
     # Update Torque Params
-    if isinstance(self.LaC, LatControlTorque):
+    if isinstance(self.LaC, LatControlTorque):  # 1.0: 토크 조향일 때만 (PV5 각도 조향은 해당 없음)
       torque_params = self.sm['lateralTorqueParameters']
       if self.sm.all_checks(['lateralTorqueParameters']) and torque_params.useParams:
         self.LaC.update_torque_parameters(torque_params.latAccelFactorFiltered, torque_params.latAccelOffsetFiltered,
@@ -124,8 +359,47 @@ class Controls:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+    # 준파일럿: 앱에서 정한 커브 조향 양 × 커브 자가 학습 배율 (각도 조향 차)
+    if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
+      model_curv = new_desired_curvature
+      learn = self.jp_curve_learn()
+      if learn is not None:
+        learn.update(time.monotonic(), CS.vEgo, model_curv, self.curvature, CC.latActive, CS.steeringPressed,
+                     CS.leftBlinker or CS.rightBlinker)
+      stock = self.jp_steer_stock()
+      if CC.latActive and stock:
+        # 순정 조향: 모델 곡률을 그대로 씀 (커브 배율·미리 꺾기·앞차 근접·차로 가운데 보정 모두 끔)
+        if hasattr(self, "_jp_center"):
+          self._jp_center.reset()
+        if hasattr(self, "_jp_lane"):
+          self._jp_lane.reset()
+      elif CC.latActive:
+        new_desired_curvature *= self.jp_steer_scale() * (learn.scale(model_curv, CS.vEgo) if learn is not None else 1.0)
+        # 배운 타이밍만큼 모델 경로를 미리 따라간다(커브 진입·탈출을 운전자처럼 조금 일찍). 최대 0.3초.
+        tau = learn.lead_seconds() if learn is not None else 0.0
+        if tau > 0.0:
+          from openpilot.junpilot.curve_learn import curvature_ahead
+          from openpilot.selfdrive.modeld.constants import ModelConstants
+          vx, yr = list(model_v2.velocity.x), list(model_v2.orientationRate.z)
+          new_desired_curvature += (curvature_ahead(vx, yr, ModelConstants.T_IDXS, tau) -
+                                    curvature_ahead(vx, yr, ModelConstants.T_IDXS, 0.0))
+        # 앞차에 바짝 붙었을 때 왼쪽으로 파고들면 차로 중앙 쪽으로 작게 되돌림 (오른쪽으로만, 상한 있음)
+        # 12/15: 이 두 모듈은 안에서 '+ = 왼쪽'으로 계산한다. 오파 곡률은 '+ = 오른쪽'이라 부호를 바꿔 더한다
+        # (예전엔 그대로 더해서 반대쪽으로 밀었음)
+        close_corr = -self.jp_close_lead_center(CS, model_v2)
+        new_desired_curvature += close_corr
+        # 차로 가운데 맞추기 + 차로 위치 보정(cm): 한쪽으로 붙어 가는 버릇을 몇 초 평균으로 천천히 되돌림
+        new_desired_curvature -= self.jp_lane_center(CS, model_v2, model_curv, abs(close_corr) > 1e-6)
+      else:
+        if hasattr(self, "_jp_center"):
+          self._jp_center.reset()
+        if hasattr(self, "_jp_lane"):
+          self._jp_lane.reset()
+      # 차로 가운데 학습 (12/15): 상황별로 가운데에서 벗어나는 만큼 배워서 되돌림. 순정 조향과 상관없이 동작
+      new_desired_curvature += self.jp_lane_learn(CS, model_v2, model_curv, bool(CC.latActive))
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
-    lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
+    lat_smooth = LAT_SMOOTH_SECONDS_ANGLE if self.CP.steerControlType == car.CarParams.SteerControlType.angle else LAT_SMOOTH_SECONDS
+    lat_delay = self.sm["lateralDelay"].lateralDelay + lat_smooth
 
     actuators.curvature = self.desired_curvature
     steer, lateral_output, lac_log = self.LaC.update(CC.latActive, CS, self.VM, lp,
@@ -161,6 +435,35 @@ class Controls:
     CC.cruiseControl.override = CC.enabled and not CC.longActive and self.CP.openpilotLongitudinalControl
     CC.cruiseControl.cancel = CS.cruiseState.enabled and (not CC.enabled or not self.CP.pcmCruise)
     CC.cruiseControl.resume = CC.enabled and CS.cruiseState.standstill and not self.sm['longitudinalPlan'].shouldStop
+    if self.jp_speed is not None:
+      self.jp_speed.has_lead = bool(self.sm['longitudinalPlan'].hasLead)
+      self.jp_speed.lead = self.sm['radarState'].leadOne if self.sm.valid['radarState'] else None
+      self.jp_speed.op_long = bool(self.CP.openpilotLongitudinalControl)
+      self.jp_speed.op_enabled = bool(CC.enabled)
+      jp_target = self.jp_speed.update(CS, self.sm['modelV2'])  # 운전자 설정속도 기억을 위해 항상 호출
+      CC.cruiseControl.junpilotTargetSpeed = float(jp_target) if CC.enabled else 0.0
+      CC.cruiseControl.junpilotTargetReason = int(self.jp_speed.reason) if (CC.enabled and jp_target > 0) else 0
+      CC.cruiseControl.junpilotTurnYieldSpeed = float(self.jp_speed.settings.get("turn_yield_kph", 30)) / 3.6
+      from openpilot.junpilot import cluster_test
+      CC.cruiseControl.junpilotClusterTest = cluster_test.current_step(CS.vEgo)
+      base_gap = int(self.jp_speed.settings.get("follow_gap", 0))  # 0이면 차간거리 건드리지 않음
+      has_lead = self.sm['longitudinalPlan'].hasLead
+      learn = self.jp_speed.learner
+      learned_gap = learn.gap_for(CS.vEgo, has_lead) if learn is not None else None
+      if base_gap == 0:
+        # '그대로 두기': 자동 단계 조절은 하지 않고, 운전자가 그 상황에서 직접 골랐던 단계(학습)만 맞춤
+        CC.cruiseControl.junpilotGap = learned_gap or 0
+      elif self.jp_speed.settings.get("auto_gap", True):
+        CC.cruiseControl.junpilotGap = self.jp_gap.update(time.monotonic(), CS.vEgo, has_lead, base_gap,
+                                                          CC.enabled and CS.cruiseState.enabled, learned_gap)
+      else:
+        CC.cruiseControl.junpilotGap = base_gap
+      if self.CP.openpilotLongitudinalControl and self.sm['selfdriveState'].junpilotGap:
+        # 롱컨: 오파 단계(selfdrived, 시작 단계 유지)에 카메라(순정) 단계를 버튼으로 맞춤
+        CC.cruiseControl.junpilotGap = int(self.sm['selfdriveState'].junpilotGap)
+
+    self.jp_drive_style(CS, CC)
+    self.jp_shadow(CS, CC, self.sm['modelV2'])
 
     hudControl = CC.hudControl
     hudControl.setSpeed = float(CS.vCruiseCluster * CV.KPH_TO_MS)
@@ -168,6 +471,8 @@ class Controls:
     hudControl.lanesVisible = CC.enabled
     hudControl.leadVisible = self.sm['longitudinalPlan'].hasLead
     hudControl.leadDistanceBars = self.sm['selfdriveState'].personality.raw + 1
+    if self.sm['selfdriveState'].junpilotGap:
+      hudControl.leadDistanceBars = self.sm['selfdriveState'].junpilotGap  # 준파일럿: 계기판 막대 1~4칸
     hudControl.visualAlert = self.sm['selfdriveState'].alertHudVisual
 
     hudControl.rightLaneVisible = True
@@ -200,7 +505,7 @@ class Controls:
     cs.upAccelCmd = float(self.LoC.pid.p)
     cs.uiAccelCmd = float(self.LoC.pid.i)
     cs.ufAccelCmd = float(self.LoC.pid.f)
-    cs.forceDecel = bool(self.sm['driverMonitoringState'].noResponseForceDecel or
+    cs.forceDecel = bool((self.jp_driver_monitoring_enabled() and self.sm['driverMonitoringState'].noResponseForceDecel) or
                          (self.sm['selfdriveState'].state == State.softDisabling))
 
     # trigger the car's stock driver monitoring escalation
