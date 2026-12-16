@@ -163,7 +163,8 @@ class App:
       official[k] = dict(spec, value=self.dev.get_param(k), help=help_for(k), section=section_of(k))
     jun = store.get_settings()
     # onroad: 예전 앱 호환을 위해 '설정 잠김' 의미로 보냄
-    jsets = {k: dict(spec, value=jun[k], help=help_for(k)) for k, spec in store.JUNPILOT_SETTINGS.items()}
+    jsets = {k: dict(spec, value=jun[k], help=help_for(k)) for k, spec in store.JUNPILOT_SETTINGS.items()
+             if not spec.get("hidden")}  # hidden: 저장·동작에는 쓰지만 설정 화면에는 안 보이는 값
     try:  # 차로 위치 보정 칸에 최근 주행 상태(몇 cm 치우쳤는지)를 같이 보여 줌
       from openpilot.junpilot.lane_center import describe
       if "lane_offset" in jsets:

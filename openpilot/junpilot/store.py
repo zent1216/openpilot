@@ -50,10 +50,13 @@ JUNPILOT_SETTINGS = {
                   "label": "커브 조향 양 (%) · 안쪽으로 붙으면 낮추기", "ready": True},
   "speed_cal": {"type": "int", "default": 103, "min": 95, "max": 110,
                 "label": "표시 속도 보정 (%) · 계기판보다 낮으면 올리기", "ready": True},
-  "long_gap": {"type": "int", "default": 4, "min": 1, "max": 4, "label": "롱컨 차간거리 (1~4단계)", "ready": True},
+  # 마지막에 쓴 차간거리 단계: 핸들 버튼으로 바꾸면 selfdrived가 저장한다. 설정 화면에는 보이지 않음 (hidden)
+  # 12/17: '롱컨 시작 차간거리'와 같은 걸 고르는 칸처럼 보여서 화면에서는 하나로 합침
+  "long_gap": {"type": "int", "default": 4, "min": 1, "max": 4, "label": "롱컨 차간거리 (마지막 단계)", "ready": True,
+               "hidden": True},
   # 시동을 켤 때 롱컨 차간거리: '그대로 두기'는 순정처럼 마지막에 쓴 단계로 시작 (junpilot/long_gap.py)
   "long_gap_start": {"type": "choice", "default": 0, "choices": ["그대로 두기 (마지막 단계)", "1단", "2단", "3단", "4단"],
-                     "label": "롱컨 시작 차간거리 (시동 켤 때)", "ready": True},
+                     "label": "롱컨 차간거리 (시동 켤 때)", "ready": True},
   "long_accel": {"type": "choice", "default": 1, "choices": ["천천히", "보통", "빠름"],
                  "label": "롱컨 가속 반응 (앞차가 출발·멀어질 때)", "ready": True},
   "long_decel": {"type": "choice", "default": 0, "choices": ["일찍 부드럽게", "보통", "늦게"],
