@@ -46,6 +46,11 @@
   .bar { height:8px; background:#262a33; border-radius:99px; overflow:hidden; margin:8px 0; }
   .bar i { display:block; height:100%; background:var(--acc); width:0; transition:width .3s; }
   .code { font-size:32px; letter-spacing:10px; text-align:center; font-family:ui-monospace, monospace; }
+  .opt { display:flex; gap:10px; align-items:flex-start; border:1px solid var(--line); border-radius:10px; padding:11px 12px; margin-top:8px; cursor:pointer; }
+  .opt.on { border-color:var(--acc); background:#141c2a; }
+  .opt .dot { width:18px; height:18px; border-radius:50%; border:2px solid #4a5060; flex:none; margin-top:2px; }
+  .opt.on .dot { border-color:var(--acc); box-shadow:inset 0 0 0 4px var(--card); background:var(--acc); }
+  .opt b { display:block; } .opt.dis { opacity:.45; cursor:default; }
   .hidden { display:none !important; }
   small { color:var(--dim); }
   .fw { font-family:ui-monospace, monospace; font-size:12px; color:var(--dim); white-space:pre-wrap; word-break:break-all; }
@@ -149,6 +154,14 @@
       <div style="height:8px"></div>
       <button class="b ghost" id="app-dl" onclick="location.href='/app/junpilot.apk'">휴대폰 앱 내려받기</button>
       <p><small>오픈파일럿이 켜지지 않을 때는 주소 끝을 :8083 으로 바꿔 복구 페이지로 들어오세요.</small></p>
+    </div>
+    <div class="card" id="br-card">
+      <h2>쓰는 판</h2>
+      <div id="br-opts"></div>
+      <div id="br-state"></div>
+      <div style="height:12px"></div>
+      <button class="b ghost" id="br-btn" disabled onclick="branchAct()">이 판으로 바꾸기</button>
+      <p style="margin:8px 0 0"><small id="br-help">다른 판을 고르면 버튼이 파란색으로 바뀌어요. 언제든 다시 되돌릴 수 있어요.</small></p>
     </div>
     <div class="card">
       <h2>업데이트 내역</h2>
@@ -468,6 +481,65 @@ async function loadStatus() {
       : (d.UpdaterFetchAvailable || d.UpdateAvailable ? '' : row('새 버전', '<small>지금이 최신이에요</small>')))
     + (d.UpdateAvailable ? row('새 버전', `<span class="pill ok">다 받았어요 · 재부팅하면 새 버전으로 바뀌어요</span><br><small>${esc(d.UpdaterNewDescription)}</small>`) : '')
     + (Number(d.UpdateFailedCount) > 0 ? row('실패', `<span class="pill bad">${esc(d.UpdateFailedCount)}회 · 인터넷 연결을 확인해 주세요</span>`) : '');
+  renderBranch(s);
+}
+
+// ---- 쓰는 판 (준파일럿 / 준파일럿 넥스트) ----
+const BR_DESC = {'junpilot': '지금까지 써 온 안정 판이에요.', 'junpilot-next': '오픈파일럿 1.0 위에 준파일럿을 얹은 판이에요. 아직 시험 중이에요.'};
+let brPick = null, brLast = null;
+function renderBranch(s) {
+  const b = s.branch; if (!b) { $('#br-card').classList.add('hidden'); return; }
+  brLast = s; $('#br-card').classList.remove('hidden');
+  const d = s.device || {};
+  const locked = s.onroad && !s.parked;
+  const busy = /checking|downloading|finalizing/.test(d.UpdaterState || '');
+  const switching = b.target && b.target !== b.current;
+  if (brPick === null || locked) brPick = b.target || b.current;
+  const name = id => (b.choices.find(c => c.id === id) || {}).name || id;
+  $('#br-opts').innerHTML = b.choices.map(c => `<div class="opt${c.id === brPick ? ' on' : ''}${locked ? ' dis' : ''}" onclick="${locked ? '' : `brPick='${esc(c.id)}';renderBranch(brLast)`}">`
+    + `<span class="dot"></span><div><b>${esc(c.name)} ${c.id === b.current ? '<span class="pill ok">지금 쓰는 중</span>' : ''}${c.id === 'junpilot-next' ? ' <span class="pill acc">시험판</span>' : ''}</b>`
+    + `<small>${esc(BR_DESC[c.id] || '')}</small></div></div>`).join('');
+  const prog = s.update_progress;
+  let st = '';
+  if (switching) {
+    st = row('지금', esc(name(b.current))) + row('바꿀 판', esc(name(b.target)) + ' · '
+      + (d.UpdateAvailable ? '<span class="pill ok">다 받았어요</span>'
+         : busy ? (/finalizing/.test(d.UpdaterState) ? '바꿀 준비 중…' : `받는 중 <b>${prog ? Math.floor(prog.pct) + '%' : ''}</b>`)
+         : '<span class="pill">받기를 기다리는 중</span>'))
+      + (busy && prog ? `<div class="bar"><i style="width:${prog.pct}%"></i></div>` : '');
+  }
+  $('#br-state').innerHTML = st + (locked ? '<div class="msg info" style="margin-top:10px">주행 중에는 판을 바꿀 수 없어요. 시동을 끄거나 P단에 멈춘 뒤 바꿔 주세요.</div>' : '');
+  const btn = $('#br-btn');
+  if (switching && d.UpdateAvailable && brPick === b.target) {
+    btn.textContent = '재부팅해서 바꾸기'; btn.disabled = locked; btn.classList.remove('ghost'); btn.dataset.act = 'reboot';
+    $('#br-help').textContent = `재부팅하면 ${name(b.target)}(으)로 켜져요.`;
+  } else if (switching && brPick === b.target) {
+    btn.textContent = busy ? '받는 중…' : '다시 받기'; btn.disabled = locked || busy; btn.classList.toggle('ghost', busy); btn.dataset.act = 'switch';
+    $('#br-help').textContent = '다 받으면 재부팅 버튼이 나와요. 다 받은 뒤에는 다른 판으로 되돌릴 수도 있어요.';
+  } else {
+    // 받는 중에 고르면 받던 것이 끝까지 설치 준비돼 버려서 되돌린 게 안 먹힐 수 있음 → 다 받을 때까지 막음
+    const can = !locked && !busy && brPick !== b.target;
+    btn.textContent = brPick !== b.target ? `${name(brPick)}(으)로 바꾸기` : '이 판으로 바꾸기'; btn.disabled = !can; btn.classList.toggle('ghost', !can); btn.dataset.act = 'switch';
+    $('#br-help').textContent = busy && brPick !== b.target ? '지금 받는 중이에요. 다 받은 뒤에 바꿀 수 있어요.'
+      : switching && brPick === b.current ? '되돌리면 원래 판을 다시 받아요. 다 받은 뒤 재부팅해야 원래대로 켜져요.'
+      : '다른 판을 고르면 버튼이 파란색으로 바뀌어요. 언제든 다시 되돌릴 수 있어요.';
+  }
+}
+async function branchAct() {
+  const b = brLast && brLast.branch; if (!b) return;
+  if ($('#br-btn').dataset.act === 'reboot') { reboot(); return; }
+  const name = (b.choices.find(c => c.id === brPick) || {}).name || brPick;
+  const back = brPick === b.current;
+  const msg = back ? `${name}(으)로 되돌릴까요?\n\n원래 판을 다시 받아요. 다 받은 뒤 재부팅하면 원래대로 켜져요.`
+    : `${name}(으)로 바꿀까요?\n\n· 새 판을 받은 뒤 재부팅하면 바뀌어요.\n· 설정은 그대로 이어져요.\n· 첫 부팅은 평소보다 오래 걸릴 수 있어요 (10분 넘게 걸릴 수도 있어요).\n· 마음에 안 들면 여기서 다시 되돌릴 수 있어요. 켜지지 않으면 복구 페이지(주소 끝 :8083)에서 되돌려요.`
+      + (brPick === 'junpilot-next' ? '\n\n시험판이에요. 처음 쓸 때는 꼭 주차한 곳에서 켜 보고, 운전 중에는 늘 핸들을 잡을 준비를 해 주세요.' : '');
+  if (!confirm(msg)) return;
+  try {
+    const j = await post('/api/branch', {branch: brPick});
+    if (!j.ok) { note('업데이트 프로그램이 응답하지 않아요. 잠시 뒤 다시 시도해 주세요.', 'err'); return; }
+    note(back ? '원래 판으로 되돌리고 있어요.' : `${name}을(를) 받고 있어요. 다 받으면 재부팅 버튼이 나와요.`, 'progress');
+    setTimeout(() => loadStatus().catch(() => {}), 1500);
+  } catch {}
 }
 
 async function loadRoutes() {

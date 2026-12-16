@@ -53,6 +53,14 @@ def calibration_info(rpy, status, percent, pitch_limits, yaw_limits, source=None
   return out
 
 
+# 관리 페이지에서 고를 수 있는 판 (이 두 개만. 아무 브랜치나 받지 않게)
+BRANCHES = {"junpilot": "준파일럿", "junpilot-next": "준파일럿 넥스트"}
+
+
+def _s(v) -> str:
+  return (v.decode(errors="ignore") if isinstance(v, bytes) else str(v or "")).strip()
+
+
 class Device:
   def __init__(self):
     from openpilot.common.params import Params
@@ -130,7 +138,9 @@ class Device:
     out["LastUpdateTime"] = str(lt) if lt else None
     ex = self.params.get("LastUpdateException")
     out["LastUpdateException"] = (ex.decode(errors="ignore") if isinstance(ex, bytes) else str(ex))[:300] if ex else None
-    out["NewCommits"] = self.new_commits(out.get("GitCommit"), out.get("GitBranch"))
+    # 다른 판으로 바꾸는 중이면 그 판 기준으로 새 내용을 보여준다
+    tgt = _s(self.params.get("UpdaterTargetBranch"))
+    out["NewCommits"] = self.new_commits(out.get("GitCommit"), tgt if tgt in BRANCHES else out.get("GitBranch"))
     out["car"] = None
     cp_bytes = self.params.get("CarParamsPersistent")
     if cp_bytes:
@@ -203,6 +213,18 @@ class Device:
       except (OSError, ValueError):
         pass
     return ok
+
+  def branch_state(self) -> dict:
+    cur = _s(self.params.get("GitBranch"))
+    tgt = _s(self.params.get("UpdaterTargetBranch")) or cur
+    return {"current": cur, "target": tgt, "choices": [{"id": k, "name": v} for k, v in BRANCHES.items()]}
+
+  def set_branch(self, branch: str) -> bool:
+    """받을 판을 정하고 바로 받기 시작한다. 실제로 바뀌는 건 다 받은 뒤 재부팅할 때."""
+    if branch not in BRANCHES:
+      raise ValueError("고를 수 없는 판이에요.")
+    self.params.put("UpdaterTargetBranch", branch)
+    return self.check_update(download=True)
 
   def reboot(self):
     self.params.put_bool("DoReboot", True)

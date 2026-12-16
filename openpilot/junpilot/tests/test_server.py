@@ -28,7 +28,21 @@ class FakeDevice:
   def log_root(self): return self.root
   def ip_addresses(self): return ["192.168.43.1"]
   def set_pairing_alert(self, show, text=""): self.alert = text if show else None
-  def check_update(self, download=False): return True
+  def check_update(self, download=False):
+    self.update_req = "download" if download else "check"
+    return True
+
+  def branch_state(self):
+    cur = self.params.get("GitBranch", "junpilot")
+    return {"current": cur, "target": self.params.get("UpdaterTargetBranch") or cur,
+            "choices": [{"id": "junpilot", "name": "준파일럿"}, {"id": "junpilot-next", "name": "준파일럿 넥스트"}]}
+
+  def set_branch(self, b):
+    from openpilot.junpilot.device import BRANCHES
+    if b not in BRANCHES:
+      raise ValueError("고를 수 없는 판이에요.")
+    self.params["UpdaterTargetBranch"] = b
+    return self.check_update(download=True)
   def reboot(self): self.rebooted = True
   def reset_calibration(self): self.calib_reset = True
 
@@ -286,3 +300,18 @@ def test_display_token_is_events_only(env):
   assert requests.get(base + "/api/display_token", headers=h).status_code == 403
   assert requests.post(base + "/api/reboot", json={}, headers=h).status_code == 403
   assert requests.get(base + "/api/events", headers={}).status_code == 401
+
+
+def test_branch_switch_api(env):
+  app, dev, base = env
+  s = paired(app, base)
+  st = s.get(base + "/api/status").json()
+  assert st["branch"]["current"] == "junpilot" and [c["id"] for c in st["branch"]["choices"]] == ["junpilot", "junpilot-next"]
+  assert s.post(base + "/api/branch", json={"branch": "master"}).status_code == 400
+  r = s.post(base + "/api/branch", json={"branch": "junpilot-next"})
+  assert r.status_code == 200 and r.json()["branch"]["target"] == "junpilot-next"
+  assert dev.update_req == "download"
+  dev.onroad = True   # 주행 중(P단 아님)에는 막힘
+  dev.update_req = None
+  assert s.post(base + "/api/branch", json={"branch": "junpilot"}).status_code == 403
+  assert dev.update_req is None and dev.params["UpdaterTargetBranch"] == "junpilot-next"
