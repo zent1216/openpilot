@@ -1,0 +1,30 @@
+"""'오파 1.0 우선' 스위치 (넥스트 전용, 12/17).
+
+켜면 1.0 주행 모델과 겹치는 준파일럿 조향 보정을 모두 끈다:
+  - 예전 조향 보정(커브 배율·미리 꺾기·앞차 근접·차로 가운데 맞추기)
+  - 차로 가운데 학습
+  - 각도 조향 차 곡률 0.15초 다듬기 (1.0 순정은 0초)
+그대로 두는 것: 차간거리 1~4단, 롱컨 안전 보정(가속 제한·앞차 사라짐 대기), 순정 카메라 긴급제동 우선,
+정차 후 출발, 단속카메라 감속, 차선이탈 경고, PV5 차량 지원·판다 안전 코드.
+커브·앞차·끼어들기 감속은 넥스트(1.0 롱컨)에서 이미 주행 모델에 맡기고 있어서 이 스위치와 상관없다.
+"""
+
+KEY = "op1_first"
+
+
+def enabled(settings: dict | None = None) -> bool:
+  """설정을 못 읽으면 끈 것으로 본다(지금까지와 같은 동작)."""
+  try:
+    if settings is None:
+      from openpilot.junpilot.store import get_settings
+      settings = get_settings()
+    return bool(settings.get(KEY, False))
+  except Exception:
+    return False
+
+
+def lat_smooth_seconds(is_angle: bool, angle_s: float, base_s: float, on: bool) -> float:
+  """조향 곡률 다듬는 시간. 스위치가 켜져 있으면 1.0 순정 값."""
+  if on or not is_angle:
+    return base_s
+  return angle_s

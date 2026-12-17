@@ -27,7 +27,7 @@ CATEGORY_NAMES = [c[0] for c in CATEGORIES]
 ADVANCED = [n for n in ("크루즈", "롱컨", "조향", "내비", "감시", "학습", "보정")]
 
 SECTION_OF: dict[str, str] = {
-  "cruise_style": "주행", "long_gap": "주행", "long_gap_start": "주행", "auto_slow": "주행", "center_learn": "주행", "style_learn": "주행", "steer_stock": "보정",
+  "cruise_style": "주행", "long_gap": "주행", "long_gap_start": "주행", "auto_slow": "주행", "center_learn": "주행", "style_learn": "주행", "steer_stock": "보정", "op1_first": "주행",
   # 순정(오픈파일럿) 설정
   "OpenpilotEnabledToggle": "기본", "IsLdwEnabled": "기본", "IsMetric": "기본",
   "DisengageOnAccelerator": "기본", "LanguageSetting": "기본",

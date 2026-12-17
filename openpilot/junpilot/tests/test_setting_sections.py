@@ -29,7 +29,7 @@ def test_calibration_group_contents():
 
 def test_main_group_has_only_simple_options():
   main = {k for k in JUNPILOT_SETTINGS if section_of(k) == "주행"}
-  assert main == {"cruise_style", "long_gap", "long_gap_start", "auto_slow", "center_learn", "style_learn"}
+  assert main == {"cruise_style", "long_gap", "long_gap_start", "auto_slow", "center_learn", "style_learn", "op1_first"}
   p = categories_payload()
   assert p[0]["name"] == "주행" and not p[0]["advanced"]
   assert all(c["advanced"] for c in p if c["name"] in ("크루즈", "롱컨", "조향", "내비", "감시", "학습", "보정"))

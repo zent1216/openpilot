@@ -236,7 +236,10 @@ class Controls:
       if self._jp_ll_n <= 0:
         self._jp_ll_n = 100
         from openpilot.junpilot import store
-        self._jp_ll_on = bool(store.get_settings().get("center_learn", True))
+        from openpilot.junpilot import op_first
+        st = store.get_settings()
+        # '오파 1.0 조향 우선'이 켜져 있으면 차로 가운데 학습도 끔 (배운 값은 지우지 않음)
+        self._jp_ll_on = bool(st.get("center_learn", True)) and not op_first.enabled(st)
         if not hasattr(self, "_jp_ll"):
           from openpilot.junpilot.lane_learn import LaneLearn
           self._jp_ll = LaneLearn(store.load("lane_learn.json", None))
@@ -271,7 +274,10 @@ class Controls:
       self._jp_stock_n = 100
       try:
         from openpilot.junpilot.store import get_settings
-        self._jp_stock = bool(get_settings().get("steer_stock", True))
+        from openpilot.junpilot import op_first
+        st = get_settings()
+        # '오파 1.0 조향 우선'이 켜져 있으면 예전 조향 보정 설정과 상관없이 순정 조향
+        self._jp_stock = bool(st.get("steer_stock", True)) or op_first.enabled(st)
       except Exception:
         self._jp_stock = True
     return getattr(self, "_jp_stock", True)
@@ -398,7 +404,12 @@ class Controls:
       # 차로 가운데 학습 (12/15): 상황별로 가운데에서 벗어나는 만큼 배워서 되돌림. 순정 조향과 상관없이 동작
       new_desired_curvature += self.jp_lane_learn(CS, model_v2, model_curv, bool(CC.latActive))
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
-    lat_smooth = LAT_SMOOTH_SECONDS_ANGLE if self.CP.steerControlType == car.CarParams.SteerControlType.angle else LAT_SMOOTH_SECONDS
+    if not hasattr(self, "_jp_op1_smooth"):  # modeld와 같은 값을 써야 하므로 시동 때 한 번만 정함
+      from openpilot.junpilot import op_first
+      self._jp_op1_smooth = op_first.enabled()
+    from openpilot.junpilot.op_first import lat_smooth_seconds
+    lat_smooth = lat_smooth_seconds(self.CP.steerControlType == car.CarParams.SteerControlType.angle,
+                                    LAT_SMOOTH_SECONDS_ANGLE, LAT_SMOOTH_SECONDS, self._jp_op1_smooth)
     lat_delay = self.sm["lateralDelay"].lateralDelay + lat_smooth
 
     actuators.curvature = self.desired_curvature
