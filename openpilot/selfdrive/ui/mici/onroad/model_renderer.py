@@ -197,7 +197,7 @@ class ModelRenderer(BaseModelRenderer):
     lead_distances = [d_rel for present, d_rel, _ in leads if present]
     self._jp_lead_dist = leads[0][1] - RADAR_TO_CAMERA if leads[0][0] else None
     planning_stop = self._stop_point.update(sm['modelV2'], sm.updated['modelV2'], cs.vEgo, lead_distances)
-    planning_stop = planning_stop and self._longitudinal_control  # 순정 크루즈는 정지 지점 계획이 없음
+    planning_stop = planning_stop and ui_state.has_longitudinal_control  # 순정 크루즈는 정지 지점 계획이 없음 (1.0은 self._longitudinal_control 없음)
     d_stop = self._stop_point.d + RADAR_TO_CAMERA
     visible = available and planning_stop and d_stop < MAX_DRAW_DISTANCE and len(lane) > 0
     # brighter than a lead bar to tell them apart
