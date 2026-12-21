@@ -352,7 +352,7 @@ def main(demo=False):
   long_delay = CP.longitudinalActuatorDelay + LONG_SMOOTH_SECONDS
   # 준파일럿: 각도 조향 차는 조향장치가 토크처럼 모델 잔떨림을 걸러주지 않으므로 곡률을 부드럽게 하고,
   # 그만큼 모델이 앞을 더 보게 지연에 더함 (당근파일럿 각도 조향 방식 참고)
-  # '오파 1.0 조향 우선'이 켜져 있으면 1.0 순정 값 (controlsd도 시동 때 같은 설정으로 정함)
+  # 각도 조향 차 곡률 다듬기 (오파 1.0 조향 우선이어도 유지, junpilot/op_first.py)
   from openpilot.junpilot import op_first
   lat_smooth_seconds = op_first.lat_smooth_seconds(str(CP.steerControlType).endswith('angle'),
                                                    LAT_SMOOTH_SECONDS_ANGLE, LAT_SMOOTH_SECONDS, op_first.enabled())

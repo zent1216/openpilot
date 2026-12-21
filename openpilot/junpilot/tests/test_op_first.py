@@ -28,10 +28,11 @@ def test_setting_defaults_off(tmp_path, monkeypatch):
   assert op_first.enabled() is True
 
 
-def test_lat_smooth():
+def test_lat_smooth_kept_even_when_switch_on():
+  """12/21 로그: 다듬기를 빼면 저속 회전에서 핸들 토크 떨림이 4~5배 → 스위치를 켜도 각도 조향 차는 다듬는다."""
   assert op_first.lat_smooth_seconds(True, 0.15, 0.0, on=False) == 0.15
-  assert op_first.lat_smooth_seconds(True, 0.15, 0.0, on=True) == 0.0
-  assert op_first.lat_smooth_seconds(False, 0.15, 0.0, on=False) == 0.0
+  assert op_first.lat_smooth_seconds(True, 0.15, 0.0, on=True) == 0.15
+  assert op_first.lat_smooth_seconds(False, 0.15, 0.0, on=True) == 0.0
 
 
 def test_switch_forces_stock_steering(tmp_path, monkeypatch):
