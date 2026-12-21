@@ -334,3 +334,72 @@ def test_gap_settings_merged_into_one(env):
   assert long_gap.start_gap(store.get_settings()) == 3
   # 숨긴 값도 저장 목록에서 빠지지 않음 (빠지면 버튼으로 바꾼 단계를 잃음)
   assert store.get_settings()["long_gap"] == 2
+
+
+def test_live_settings_while_driving_and_in_neutral(env):
+  """12/21: 주행 중엔 표시·기록·학습만, N단 정차면 가감속 설정도, 조향 보정·오파 기본 설정은 P단에서만."""
+  from openpilot.junpilot import live_settings
+  app, dev, base = env
+  s = paired(app, base)
+  dev.onroad = True
+
+  class Col:
+    parked = False
+    n = False
+
+    def is_parked(self):
+      return self.parked
+
+    def is_stopped_n(self):
+      return self.n
+  col = Col()
+  app.collector = col
+  try:
+    # 달리는 중
+    st = s.get(base + "/api/settings").json()
+    assert st["level"] == "drive" and st["onroad"] is True  # 예전 앱은 onroad로 전체를 잠그므로 그대로
+    assert st["junpilot"]["speed_cal"]["editable"] is True
+    assert st["junpilot"]["long_accel"]["editable"] is False and "N단" in st["junpilot"]["long_accel"]["lock_hint"]
+    assert st["junpilot"]["curve_steer"]["editable"] is False and "P단" in st["junpilot"]["curve_steer"]["lock_hint"]
+    assert st["official"]["IsLdwEnabled"]["editable"] is False
+    assert s.post(base + "/api/settings", json={"junpilot": {"speed_cal": 104}}).status_code == 200
+    assert store.get_settings()["speed_cal"] == 104
+    long_accel = store.get_settings()["long_accel"]
+    r = s.post(base + "/api/settings", json={"junpilot": {"long_accel": 2 if long_accel != 2 else 0}})
+    assert r.status_code == 403 and store.get_settings()["long_accel"] == long_accel
+    # 같은 값을 다시 보내는 건 괜찮음 (관리 페이지·앱이 묶어서 보낼 때)
+    assert s.post(base + "/api/settings", json={"junpilot": {"long_accel": long_accel, "speed_cal": 105}}).status_code == 200
+    assert s.post(base + "/api/settings", json={"official": {"IsLdwEnabled": not dev.params["IsLdwEnabled"]}}).status_code == 403
+    # 금지 항목이 하나라도 섞이면 허용 항목도 안 바뀜
+    r = s.post(base + "/api/settings", json={"junpilot": {"speed_cal": 99, "curve_steer": 90}})
+    assert r.status_code == 403 and store.get_settings()["speed_cal"] == 105
+
+    # N단 정차
+    col.n = True
+    st = s.get(base + "/api/settings").json()
+    assert st["level"] == "stop"
+    assert st["junpilot"]["long_accel"]["editable"] is True and st["junpilot"]["curve_steer"]["editable"] is False
+    assert s.post(base + "/api/settings", json={"junpilot": {"long_accel": 2 if long_accel != 2 else 0}}).status_code == 200
+    assert s.post(base + "/api/settings", json={"junpilot": {"curve_steer": 90}}).status_code == 403
+    assert s.post(base + "/api/settings", json={"junpilot": {"steer_stock": not store.get_settings()["steer_stock"]}}).status_code == 403
+
+    # P단 정차: 전부
+    col.n, col.parked = False, True
+    st = s.get(base + "/api/settings").json()
+    assert st["level"] == "all" and st["onroad"] is False
+    assert all(x["editable"] for x in st["junpilot"].values())
+    assert s.post(base + "/api/settings", json={"junpilot": {"curve_steer": 90}}).status_code == 200
+  finally:
+    app.collector = None
+  assert live_settings.level(False, False, False) == "all"
+
+
+def test_live_settings_keys_exist():
+  """오타로 없는 설정을 적으면 아무 효과가 없으니 막는다. 조향 보정·감시는 주행 중 목록에 들어가면 안 됨."""
+  from openpilot.junpilot import live_settings
+  keys = set(store.JUNPILOT_SETTINGS)
+  assert live_settings.DRIVE <= keys and live_settings.STOP <= keys
+  assert not (live_settings.DRIVE & live_settings.STOP)
+  park_only = {"steer_stock", "center_learn", "curve_steer", "steer_timing", "lane_center", "lane_offset",
+               "close_lead_center", "op_dm_alerts", "ready_only"}
+  assert not (park_only & (live_settings.DRIVE | live_settings.STOP))

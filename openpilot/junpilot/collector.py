@@ -148,6 +148,7 @@ class Collector:
     self.last_state: dict = {}
     self.last_calibration: dict = {}
     self.parked = False      # P단에 멈춰 있음 (설정 변경 허용용)
+    self.stopped_n = False   # N단에 멈춰 있음 (가감속 관련 설정만 허용, junpilot/live_settings.py)
     self.parked_t = 0.0
     self.gear = ""
     self._last_state_t = 0.0
@@ -185,6 +186,7 @@ class Collector:
           gear = str(cs.gearShifter).split('.')[-1].lower()
           self.gear = gear
           self.parked = gear == "park" and cs.vEgo < 0.3  # N단은 굴러갈 수 있어 제외
+          self.stopped_n = gear == "neutral" and cs.vEgo < 0.3
           self.parked_t = now
           if self.parked:
             _touch_parked()
@@ -245,6 +247,9 @@ class Collector:
 
   def is_parked(self) -> bool:
     return self.parked and time.monotonic() - self.parked_t < 2.0
+
+  def is_stopped_n(self) -> bool:
+    return self.stopped_n and time.monotonic() - self.parked_t < 2.0
 
   def start(self):
     self.thread = threading.Thread(target=self.run, daemon=True, name="junpilot-collector")

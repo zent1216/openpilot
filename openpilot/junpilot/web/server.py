@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 
 from openpilot.junpilot import store, drive, gdrive, tracker, discovery
+from openpilot.junpilot import live_settings
 from openpilot.junpilot.collector import Broadcaster, drives_dir
 from openpilot.junpilot.device import OFFICIAL_SETTINGS
 from openpilot.junpilot.setting_sections import categories_payload, section_of
@@ -177,7 +178,18 @@ class App:
         jsets["center_learn"]["status"] = lane_learn.describe(store.load("lane_learn.json", None), bool(jun.get("center_learn", True)))
     except Exception:
       pass
-    return {"onroad": self.settings_locked(), "driving": self.dev.is_onroad(), "official": official,
+    lvl = self.settings_level()
+    for k, spec in jsets.items():
+      w = live_settings.when(k)
+      spec["when"] = w
+      spec["editable"] = live_settings.allowed(k, lvl)
+      spec["lock_hint"] = "" if spec["editable"] else live_settings.HINT[w]
+    for spec in official.values():
+      spec["when"] = "park"
+      spec["editable"] = lvl == live_settings.LEVEL_ALL
+      spec["lock_hint"] = "" if spec["editable"] else live_settings.HINT["park"]
+    # onroad: 예전 앱은 이 값으로 설정 화면 전체를 잠금 (전부 바꿀 수 있을 때만 False). 새 앱·관리 페이지는 항목별 editable을 씀
+    return {"onroad": self.settings_locked(), "driving": self.dev.is_onroad(), "level": lvl, "official": official,
             "junpilot": jsets, "sections": categories_payload(bool(official.get("AlphaLongitudinalEnabled", {}).get("value")))}
 
   def settings_locked(self) -> bool:
@@ -186,9 +198,22 @@ class App:
       return False
     return not (self.collector is not None and self.collector.is_parked())
 
+  def settings_level(self) -> str:
+    c = self.collector
+    stopped_n = bool(c is not None and getattr(c, "is_stopped_n", lambda: False)())
+    return live_settings.level(self.dev.is_onroad(), not self.settings_locked(), stopped_n)
+
   def set_settings(self, body: dict):
-    if self.settings_locked():
-      raise PermissionError("주행 중에는 설정을 바꿀 수 없어요. P단에 두고 멈춘 상태에서 바꿔 주세요.")
+    lvl = self.settings_level()
+    if lvl != live_settings.LEVEL_ALL:
+      # 주행 중·N단: 값이 실제로 바뀌는 항목만 따짐 (같은 값을 다시 보내는 건 괜찮음)
+      if any(self.dev.get_param(k) != v for k, v in (body.get("official") or {}).items()):
+        raise PermissionError("오파 기본 설정은 P단에 멈추거나 시동을 끈 뒤 바꿔 주세요.")
+      cur = store.get_settings()
+      for k, v in (body.get("junpilot") or {}).items():
+        if k in cur and cur[k] != v and not live_settings.allowed(k, lvl):
+          label = store.JUNPILOT_SETTINGS[k]["label"]
+          raise PermissionError(f"{label}: {live_settings.HINT[live_settings.when(k)]}.")
     for k, v in (body.get("official") or {}).items():
       spec = OFFICIAL_SETTINGS.get(k)
       if spec is None:
