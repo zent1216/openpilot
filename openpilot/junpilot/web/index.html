@@ -194,7 +194,7 @@
 
   <!-- 설정 -->
   <section id="tab-settings" class="hidden">
-    <div id="set-onroad" class="msg info hidden">주행 중에는 설정을 바꿀 수 없어요. P단에 두고 멈춘 상태에서 바꿔 주세요.</div>
+    <div id="set-onroad" class="msg info hidden"></div>
     <div id="cat-tiles" class="tiles"></div>
     <div id="cat-page" class="hidden">
       <div class="cat-head"><button class="back" onclick="closeCat()">‹ 설정</button><h2 id="cat-title"></h2></div>
@@ -595,7 +595,13 @@ async function loadJob() {
 function badge(spec) { return spec.ready === false ? ' <span class="pill acc">준비 중</span>' : ''; }
 function statusText(spec) { return spec.status ? `<div class="st-line" style="color:var(--acc);font-size:13px;margin:4px 0">${esc(spec.status)}</div>` : ''; }
 function helpText(spec) { return statusText(spec) + (spec.help ? `<div class="help hidden">${esc(spec.help)}</div><a class="help-t" onclick="toggleHelp(this.closest('.setting'))">설명 보기</a>` : ''); }
-function control(group, key, spec) { return `<div class="setting">${control1(group, key, spec)}${helpText(spec)}</div>`; }
+function lockLine(spec) { return spec.editable === false && spec.lock_hint ? `<div style="color:var(--dim);font-size:12px;margin:2px 0">${esc(spec.lock_hint)}</div>` : ''; }
+function control(group, key, spec) {
+  const off = spec.editable === false;
+  let html = control1(group, key, spec);
+  if (off) html = html.replace(/<(input|select) /, '<$1 disabled ');
+  return `<div class="setting"${off ? ' style="opacity:.5"' : ''}>${html}${lockLine(spec)}${helpText(spec)}</div>`;
+}
 function toggleHelp(el, open) {
   const h = el && el.querySelector('.help'); if (!h) return;
   const show = open === undefined ? h.classList.contains('hidden') : open;
@@ -616,8 +622,14 @@ function control1(group, key, spec) {
 }
 async function loadSettings() {
   settings = await api('/api/settings');
-  $('#set-onroad').classList.toggle('hidden', !settings.onroad);
-  $('#save-btn').disabled = settings.onroad;
+  // 주행 중에도 바꿀 수 있는 설정이 있음 (항목별 editable). 못 바꾸는 항목은 흐리게 하고 언제 바꿀 수 있는지 적음
+  const lv = settings.level || (settings.onroad ? 'drive' : 'all');
+  const msg = {drive: '주행 중이에요. 표시·기록·학습 설정만 바꿀 수 있어요. 가감속 설정은 N단이나 P단에 멈추면, 조향 보정은 P단에서 바꿀 수 있어요.',
+               stop: 'N단에 멈춰 있어요. 조향 보정과 오파 기본 설정은 P단에서 바꿀 수 있어요.'}[lv];
+  $('#set-onroad').textContent = msg || '';
+  $('#set-onroad').classList.toggle('hidden', !msg);
+  const anyEditable = [...Object.values(settings.official), ...Object.values(settings.junpilot)].some(x => x.editable !== false);
+  $('#save-btn').disabled = !anyEditable;
   renderCats();
   if (cat) showCat(cat);
 }
