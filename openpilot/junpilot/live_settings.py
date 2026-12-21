@@ -13,7 +13,7 @@ DRIVE = frozenset({
 })
 STOP = frozenset({
   "cruise_style", "cruise_auto", "auto_slow", "navi_slowdown", "auto_gap",
-  "long_accel", "long_decel", "lead_slowdown", "cutin_slowdown", "curve_slowdown",
+  "long_accel", "long_decel", "lead_slowdown", "cutin_slowdown", "curve_slowdown", "jp_slow_extra",
   "lane_change_mode", "turn_yield_kph",
 })
 
