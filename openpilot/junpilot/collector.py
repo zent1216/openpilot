@@ -142,7 +142,7 @@ def parked_recently(max_age: float = 2.0) -> bool:
 
 
 class Collector:
-  def __init__(self, broadcaster: Broadcaster):
+  def __init__(self, broadcaster: Broadcaster, issue_log=None):
     self.bc = broadcaster
     self.tracker = DriveTracker(save_dir=drives_dir())
     self.last_state: dict = {}
@@ -159,6 +159,10 @@ class Collector:
     self._traffic_said_t: dict = {}
     self.thread: threading.Thread | None = None
     self.last_error = ""  # 관리 화면 진단용
+    from openpilot.junpilot.issues import Detector, IssueLog
+    self.issues = issue_log if issue_log is not None else IssueLog()
+    self.issue_detector = Detector()
+    self.issue_frame = None
     from openpilot.junpilot.ambient import Ambient
     self.ambient = Ambient()
 
@@ -207,6 +211,7 @@ class Collector:
     self._update_traffic(sm, snap)
     for ev in self.tracker.update(snap):
       self.bc.publish("event", ev)
+    self._update_issues(sm, snap)
     if self.tracker.last_saved is not None:
       self.bc.publish("drive_saved", {k: v for k, v in self.tracker.last_saved.items() if k != "events"})
       self.tracker.last_saved = None
@@ -218,6 +223,21 @@ class Collector:
       self.last_state = dict(state_json(snap), **display_inputs(sm, snap.t),
                              traffic=self.traffic.state, scene=scene_json(sm, snap.t), dark=self.ambient.get(snap.t))
       self.bc.publish("state", self.last_state)
+
+  def _update_issues(self, sm, snap):
+    """이상 상황 모으기 (junpilot/issues.py). 여기서 오류가 나도 다른 수집은 계속 돈다."""
+    try:
+      if snap.onroad:
+        from openpilot.junpilot.issues import frame_from
+        f = self.issue_frame = frame_from(sm, snap.t)
+        for kind, data in self.issue_detector.update(f):
+          self.issues.add(kind, f.v, data)
+          self.bc.publish("issue", {"type": kind})
+      else:
+        self.issue_frame = None
+      self.issues.flush(snap.t, force=not snap.onroad)
+    except Exception:
+      log.exception("준파일럿: 이상 상황 기록 실패")
 
   def _update_traffic(self, sm, snap):
     """신호 상태 추정. 바뀌면 폰에 알림(음성 안내)을 보낸다. 주행 중에만."""
