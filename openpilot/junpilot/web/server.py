@@ -19,6 +19,7 @@ from urllib.parse import urlparse, unquote, parse_qs
 
 from openpilot.junpilot import store, drive, gdrive, tracker, discovery
 from openpilot.junpilot import live_settings
+from openpilot.junpilot.issues import KEEP_DAYS, IssueLog
 from openpilot.junpilot.collector import Broadcaster, drives_dir
 from openpilot.junpilot.device import OFFICIAL_SETTINGS
 from openpilot.junpilot.setting_sections import categories_payload, section_of
@@ -82,8 +83,25 @@ class App:
     self._last_alert: str | None = None
     self.broadcaster = Broadcaster()
     self.collector = None  # 장치에서 main()이 설정
+    self.issues = IssueLog()  # 이상 상황 모음 (수집기와 같이 씀)
     self.nmirror = None  # 장치에서 main()이 설정 (엔미러 연동)
     self.new_code()
+
+  # ---- 이상 상황 ----
+  def mark_issue(self, note: str = "") -> dict:
+    """'지금 이상해요' 버튼. 그 순간의 속도·앞차도 함께 남기고 바로 저장한다."""
+    f = getattr(self.collector, "issue_frame", None)
+    data = {"lead_d": round(f.lead_d), "lead_rel": round(f.lead_rel * 3.6)} if f is not None and f.lead else {}
+    note = " ".join(str(note).split())[:80]
+    if note:
+      data["note"] = note
+    item = self.issues.add("mark", f.v if f is not None else 0.0, data)
+    self.issues.flush(self.clock(), force=True)
+    return next(i for i in self.issues.public() if i["id"] == item["id"])
+
+  def issue_text(self, ids=None) -> str:
+    d = self.dev.info()
+    return self.issues.text(ids, f"{d.get('GitBranch')} {str(d.get('GitCommit') or '')[:7]}")
 
   # ---- 페어링 ----
   def tokens(self) -> dict:
@@ -515,6 +533,10 @@ def make_handler(app: App):
           return self._send(200, {"drives": tracker.list_drives(drives_dir())})
         if path.startswith("/api/drives/"):
           return self._send(200, tracker.load_drive(drives_dir(), path.rsplit("/", 1)[1]))
+        if path == "/api/issues":
+          return self._send(200, {"items": app.issues.public(), "keep_days": KEEP_DAYS})
+        if path == "/api/issues/text":
+          return self._send(200, {"text": app.issue_text()})
         if path == "/api/cluster_test":
           from openpilot.junpilot import cluster_test
           return self._send(200, cluster_test.status())
@@ -687,6 +709,15 @@ def make_handler(app: App):
         if path == "/api/tuning/apply":
           app.apply_tuning(body)
           return self._send(200, app.tuning())
+        if path == "/api/issues/mark":
+          return self._send(200, {"item": app.mark_issue(body.get("note", ""))})
+        if path == "/api/issues/delete":
+          ids = body.get("ids")
+          if ids != "all" and not (isinstance(ids, list) and ids and all(type(i) is int for i in ids)):
+            raise ValueError("지울 항목을 골라 주세요.")
+          app.issues.remove(None if ids == "all" else ids)
+          app.issues.flush(app.clock(), force=True)
+          return self._send(200, {"items": app.issues.public()})
         if path == "/api/drive":
           drive.set_config(str(body.get("url", "")), str(body.get("secret", "")))
           return self._send(200, {"ok": True})
@@ -764,7 +795,7 @@ def main():
     _log_error("엔미러 연동")
   try:
     from openpilot.junpilot.collector import Collector
-    app.collector = Collector(app.broadcaster)
+    app.collector = Collector(app.broadcaster, app.issues)
     app.collector.start()
   except Exception:
     _log_error("주행 기록기")

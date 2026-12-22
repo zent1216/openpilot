@@ -187,6 +187,13 @@
       <textarea id="note" rows="2" placeholder="예: 고속도로 커브에서 핸들이 흔들림"></textarea>
     </div>
     <div class="card">
+      <h2>이상 상황</h2>
+      <small>최근 7일 동안 이상해 보인 순간이에요. 문제가 아닌 것도 섞일 수 있어요.</small>
+      <div class="grid2" style="margin-top:8px"><button class="b" onclick="markIssue()">지금 이상해요</button>
+      <button class="b ghost" onclick="copyIssues()">Claude에게 보낼 내용 복사</button></div>
+      <div id="issues"></div>
+    </div>
+    <div class="card">
       <h2>주행기록</h2>
       <div id="routes"><small>불러오는 중…</small></div>
     </div>
@@ -333,7 +340,7 @@ function go(t) {
   document.querySelectorAll('section[id^=tab-]').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + t));
   clearInterval(routeTimer);
   if (t === 'status') { loadStatus(); loadChangelog().catch(() => {}); }
-  if (t === 'routes') { loadRoutes(); loadJob(); routeTimer = setInterval(loadJob, 2000); }
+  if (t === 'routes') { loadIssues().catch(() => {}); loadRoutes(); loadJob(); routeTimer = setInterval(loadJob, 2000); }
   if (t === 'settings') { cat = null; loadSettings(); }
   if (t === 'ai') loadAi();
   if (t === 'link') { loadGdrive(); loadNas(); loadNet(); }
@@ -542,6 +549,21 @@ async function branchAct() {
   } catch {}
 }
 
+async function loadIssues() {
+  const {items} = await api('/api/issues');
+  if (!items.length) { $('#issues').innerHTML = '<small>기록된 이상 상황이 없어요.</small>'; return; }
+  $('#issues').innerHTML = items.slice(0, 40).map(i => `<div class="row"><span><b>${esc(i.title)}</b><br><small>${esc(i.detail)}</small></span>
+    <span class="k">${esc(i.day)}<br>${esc(i.time)}</span></div>`).join('') + (items.length > 40 ? `<small>그 밖에 ${items.length - 40}건이 더 있어요.</small>` : '');
+}
+async function markIssue() { try { const {item} = await post('/api/issues/mark'); note(`${item.time} 순간을 표시했어요.`, 'ok'); loadIssues(); } catch {} }
+async function copyIssues() {
+  let text;
+  try { text = (await api('/api/issues/text')).text; } catch (e) { note(e.message); return; }
+  const a = document.createElement('textarea');  // http 주소라 새 복사 기능을 못 쓰는 브라우저가 많음
+  a.value = text; document.body.appendChild(a); a.select();
+  const ok = document.execCommand('copy'); a.remove();
+  note(ok ? '복사했어요. Claude에 붙여 넣어 주세요.' : '복사하지 못했어요.', ok ? 'ok' : 'err');
+}
 async function loadRoutes() {
   const {routes} = await api('/api/routes');
   if (!routes.length) { $('#routes').innerHTML = '<small>저장된 주행기록이 없어요.</small>'; return; }
