@@ -267,6 +267,38 @@ class Controls:
     except Exception:
       return 0.0
 
+  def jp_inner_guard(self, CS, model_v2, model_curv: float, lat_active: bool) -> float:
+    """커브 안쪽 선 지키기 보정 곡률 (기본 꺼짐, 끄면 0). '오파 1.0 조향 우선'과 따로 켠다. 입력이 이상하면 0."""
+    try:
+      self._jp_ig_n = getattr(self, "_jp_ig_n", 0) - 1
+      if self._jp_ig_n <= 0:
+        self._jp_ig_n = 100
+        from openpilot.junpilot.store import get_settings
+        self._jp_ig_on = bool(get_settings().get("inner_guard", False))
+        if not hasattr(self, "_jp_ig"):
+          from openpilot.junpilot.inner_guard import InnerGuard
+          self._jp_ig = InnerGuard()
+      if not (self._jp_ig_on and lat_active):
+        self._jp_ig.reset()
+        self._jp_ig_k = 0.0
+      elif self.sm.updated['modelV2']:   # 모델이 새로 나올 때만 (20Hz)
+        lines, probs, stds, edges = model_v2.laneLines, model_v2.laneLineProbs, model_v2.laneLineStds, model_v2.roadEdges
+        if len(lines) < 3 or len(probs) < 3 or len(stds) < 3 or len(edges) < 2:
+          self._jp_ig.reset()
+          self._jp_ig_k = 0.0
+        else:
+          blocked = (CS.leftBlinker or CS.rightBlinker or CS.steeringPressed or
+                     model_v2.meta.laneChangeState != LaneChangeState.off)
+          self._jp_ig_k = self._jp_ig.update(DT_CTRL * 5, CS.vEgo, True, True, bool(blocked), model_curv,
+                                             list(lines[1].x), list(lines[1].y), list(lines[2].y),
+                                             float(probs[1]), float(probs[2]), float(stds[1]), float(stds[2]),
+                                             float(edges[0].y[0]), float(edges[1].y[0]))
+      k = getattr(self, "_jp_ig_k", 0.0)
+      # 모델이 커브를 풀면 보정도 바로 따라 줄어듦 (0.05초 전 값으로 과하게 밀지 않게)
+      return k if math.isfinite(k) and k * model_curv < 0.0 and abs(k) <= 0.3 * abs(model_curv) else 0.0
+    except Exception:
+      return 0.0
+
   def jp_steer_stock(self) -> bool:
     """순정 조향(준파일럿 조향 보정 모두 끔). 1초에 한 번만 설정을 읽고, 못 읽으면 순정으로 둔다."""
     self._jp_stock_n = getattr(self, "_jp_stock_n", 0) - 1
@@ -403,6 +435,8 @@ class Controls:
           self._jp_lane.reset()
       # 차로 가운데 학습 (12/15): 상황별로 가운데에서 벗어나는 만큼 배워서 되돌림. 순정 조향과 상관없이 동작
       new_desired_curvature += self.jp_lane_learn(CS, model_v2, model_curv, bool(CC.latActive))
+      # 커브 안쪽 선 지키기 (12/22, 기본 꺼짐): 안쪽 선에 너무 가까우면 조금 덜 꺾음. 바깥쪽으로만, 크기 제한 있음
+      new_desired_curvature += self.jp_inner_guard(CS, model_v2, model_curv, bool(CC.latActive))
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     if not hasattr(self, "_jp_op1_smooth"):  # modeld와 같은 값을 써야 하므로 시동 때 한 번만 정함
       from openpilot.junpilot import op_first
