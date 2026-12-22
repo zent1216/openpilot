@@ -16,6 +16,7 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.junpilot import long_safety
+from openpilot.junpilot.cutin_near import NearCutIn
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -36,6 +37,8 @@ class LongitudinalPlanner:
   def __init__(self, CP, init_v=0.0, init_a=0.0, dt=DT_MDL):
     self.jp_decel = 1
     self.jp_decel_frame = 0
+    self.jp_near_cutin = NearCutIn()
+    self.jp_cutin_on = True
     self.CP = CP
     self.mpc = LongitudinalMpc(dt=dt)
     self.fcw = False
@@ -108,6 +111,7 @@ class LongitudinalPlanner:
       try:
         from openpilot.junpilot import store
         self.jp_decel = int(store.get_settings().get("long_decel", 0))
+        self.jp_cutin_on = bool(store.get_settings().get("cutin_slowdown", True))
       except Exception:
         self.jp_decel = 1
       try:
@@ -162,6 +166,13 @@ class LongitudinalPlanner:
       if not hasattr(self, "jp_lead_loss"):
         self.jp_lead_loss = long_safety.LeadLossHold()
       cap = self.jp_lead_loss.update(DT_MDL, bool(lead.present), float(lead.dRel))
+      if cap is not None:
+        output_a_target = min(output_a_target, cap)
+      # 바로 옆(8m 안)에서 우리 차로로 들어오는 차: 부드럽게 감속 (12/22 10:24 SUV)
+      cs = sm['carState']
+      cap = self.jp_near_cutin.update(self.dt, v_ego, float(getattr(cs, "junpilotCutInSpeed", 0.0)),
+                                      float(getattr(cs, "junpilotCutInDist", 0.0)), float(getattr(cs, "junpilotCutInLat", 0.0)),
+                                      self.jp_cutin_on and not reset_state)
       if cap is not None:
         output_a_target = min(output_a_target, cap)
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
