@@ -191,7 +191,7 @@ EXACT: dict[str, str] = {
   "Changing Lanes": "차선 변경 중", "Confirm Lane Change": "차선 변경 확인", "Steer Left": "왼쪽으로 핸들", "Steer Right": "오른쪽으로 핸들",
   "Steer Left to Start Lane Change Once Safe": "안전하면 왼쪽으로 핸들을 돌려 차선을 바꾸세요",
   "Steer Right to Start Lane Change Once Safe": "안전하면 오른쪽으로 핸들을 돌려 차선을 바꾸세요",
-  "Car Detected in Blindspot": "사각지대에 차가 있어요", "Car in Blindspot": "사각지대 차량",
+  "Car Detected in Blindspot": "옆 차로에 차가 있어요", "Car in Blindspot": "옆 차로 차량",
   "Lane Departure Detected": "차선 이탈", "Stock LKAS: Lane Departure Detected": "순정 차로 유지: 차선 이탈",
   "Risk of Collision": "충돌 위험", "AEB: Risk of Collision": "긴급제동: 충돌 위험", "Stock AEB: Risk of Collision": "순정 긴급제동: 충돌 위험",
   "Emergency Braking: Risk of Collision": "긴급제동: 충돌 위험", "Braking (AEB).": "긴급제동 중.",
