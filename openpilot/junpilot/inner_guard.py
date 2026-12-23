@@ -14,7 +14,7 @@ import math
 
 HALF_WIDTH = 0.95      # m, PV5 폭 1.895m의 절반
 REAR_CUT = 4.5         # m², 축거²/2: 뒷바퀴는 앞보다 곡률에 이만큼 곱한 만큼 더 안쪽으로 지나감 (반경 40m에서 11cm)
-MARGIN = 0.28          # m, 차 옆면(뒷바퀴)과 안쪽 선 사이 목표 여유
+MARGIN = 0.28          # m, 차 옆면(뒷바퀴)과 안쪽 선 사이 목표 여유 (처음 값)
 OUTER_MIN = 1.25       # m, 차 가운데에서 바깥쪽 선·도로 끝까지 최소
 OUTER_FULL = 1.55      # m, 이만큼 있으면 보정을 다 씀
 CURV_ON = (0.0012, 0.0025)   # 1/m, 이 사이에서 서서히 켜짐 (반경 830m~400m)
@@ -46,6 +46,7 @@ def _at(xs, ys, x: float) -> float:
 
 class InnerGuard:
   def __init__(self):
+    self.margin = MARGIN      # 스스로 배운 값으로 바뀔 수 있음 (inner_learn.py)
     self.reset()
 
   def reset(self):
@@ -71,7 +72,7 @@ class InnerGuard:
     ahead = gap + min(max(slope * v * PREVIEW, -0.5), 0.5)
     if not all(math.isfinite(z) for z in (gap, room, ahead)) or not 0.3 < gap < 2.5:
       return None
-    want = HALF_WIDTH + MARGIN + REAR_CUT * k
+    want = HALF_WIDTH + self.margin + REAR_CUT * k
     want = min(want, (gap + room) / 2.0)    # 좁은 길: 가운데보다 바깥으로는 안 감
     err = max(want - ahead, 0.0)
     fit = min(max((room - OUTER_MIN) / (OUTER_FULL - OUTER_MIN), 0.0), 1.0)

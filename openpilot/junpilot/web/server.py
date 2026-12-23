@@ -547,8 +547,10 @@ def make_handler(app: App):
         if path == "/api/ai":
           return self._send(200, app.ai_summary())
         if path == "/api/style":
-          from openpilot.junpilot import drive_style
-          return self._send(200, drive_style.describe())
+          from openpilot.junpilot import drive_style, inner_learn
+          st = store.get_settings()
+          return self._send(200, dict(drive_style.describe(), inner=inner_learn.describe(inner_learn.saved(), bool(st.get("inner_guard")),
+                                                                                      bool(st.get("style_learn", True)))))
         if path == "/api/netlog":
           from openpilot.junpilot import net_watch
           ent = net_watch.recent(300)
@@ -683,7 +685,10 @@ def make_handler(app: App):
           store.save("dev.json", {"on": bool(body.get("on"))})
           return self._send(200, {"ok": True, "dev_mode": bool(body.get("on"))})
         if path == "/api/style/reset":
-          from openpilot.junpilot import drive_style
+          from openpilot.junpilot import drive_style, inner_learn
+          store.save(inner_learn.FILE, {})
+          with open(store._path(inner_learn.FILE) + ".reset", "w"):
+            pass
           learner = drive_style.DriveStyle()
           learner.reset()
           with open(learner.path + ".reset", "w"):  # 주행 중이면 제어 프로세스가 1초 안에 지움

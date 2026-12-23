@@ -299,6 +299,47 @@ class Controls:
     except Exception:
       return 0.0
 
+  def jp_inner_learn(self, CS, model_v2, lat_active: bool):
+    """커브 안쪽 여유 스스로 배우기: 커브마다 나/오파의 여유를 재서 '커브 안쪽 선 지키기' 목표값을 맞춘다. 오류가 나도 주행엔 영향 없음."""
+    try:
+      self._jp_il_n = getattr(self, "_jp_il_n", 0) - 1
+      if self._jp_il_n <= 0:
+        self._jp_il_n = 100
+        from openpilot.junpilot import inner_learn, store
+        self._jp_il_on = bool(store.get_settings().get("style_learn", True))
+        if not hasattr(self, "_jp_il"):
+          self._jp_il = inner_learn.InnerLearn(inner_learn.saved())
+          self._jp_il_save = 0
+        path = store._path(inner_learn.FILE + ".reset")
+        if os.path.exists(path):  # 앱에서 초기화 요청
+          os.remove(path)
+          self._jp_il.reset()
+        self._jp_il_save += 1
+        if self._jp_il.dirty and (self._jp_il_save >= 30 or CS.vEgo < 0.1):
+          self._jp_il_save = 0
+          self._jp_il.dirty = False
+          store.save(inner_learn.FILE, self._jp_il.to_dict())
+      guard = getattr(self, "_jp_ig", None)
+      if not self._jp_il_on:
+        if guard is not None:
+          from openpilot.junpilot.inner_guard import MARGIN
+          guard.margin = MARGIN
+        return
+      if guard is not None and guard.acc == 0.0:  # 보정 중에는 목표를 바꾸지 않음
+        guard.margin = self._jp_il.margin
+      if not self.sm.updated['modelV2']:
+        return
+      lines, probs, stds, edges = model_v2.laneLines, model_v2.laneLineProbs, model_v2.laneLineStds, model_v2.roadEdges
+      if len(lines) < 3 or len(probs) < 3 or len(stds) < 3 or len(edges) < 2:
+        return
+      turning = CS.leftBlinker or CS.rightBlinker or model_v2.meta.laneChangeState != LaneChangeState.off
+      self._jp_il.observe(DT_CTRL * 5, CS.vEgo, float(self.curvature), float(lines[1].y[0]), float(lines[2].y[0]),
+                          float(probs[1]), float(probs[2]), float(stds[1]), float(stds[2]),
+                          float(edges[0].y[0]), float(edges[1].y[0]), lat_active, bool(CS.steeringPressed), bool(turning),
+                          bool(getattr(self, "_jp_ig_on", False)))
+    except Exception:
+      pass
+
   def jp_steer_stock(self) -> bool:
     """순정 조향(준파일럿 조향 보정 모두 끔). 1초에 한 번만 설정을 읽고, 못 읽으면 순정으로 둔다."""
     self._jp_stock_n = getattr(self, "_jp_stock_n", 0) - 1
@@ -508,6 +549,7 @@ class Controls:
         CC.cruiseControl.junpilotGap = int(self.sm['selfdriveState'].junpilotGap)
 
     self.jp_drive_style(CS, CC)
+    self.jp_inner_learn(CS, self.sm['modelV2'], bool(CC.latActive))
     self.jp_shadow(CS, CC, self.sm['modelV2'])
 
     hudControl = CC.hudControl
