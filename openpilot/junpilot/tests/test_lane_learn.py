@@ -298,3 +298,59 @@ def test_no_line_holds_only_learned_bias_then_releases():
   k = _left_bias(ll, 5, .1, .1)
   assert 0 < k <= abs(c) / 81. + 1e-4
   assert abs(_left_bias(ll, 10, .1, .1)) < 1e-5
+
+
+def test_lost_curve_releases_even_under_deceleration():
+  from openpilot.junpilot.lane_learn import K_RATE_DOWN
+  for side in (-1, 1):
+    for established in (False, True):
+      ll = _seeded({"S1": -side * .12})
+      c = side * .008 if established else 0.
+      for _ in range(200):
+        ll.update(DT, 15., True, True, c, *curved(-side * .25 if established else 0., c), .9, .9, False, False, False)
+      prev = side * ll.k_out
+      assert prev > 0.
+      bins = {k: b.copy() for k, b in ll.bins.items()}
+      for i in range(150):
+        c = side * .006 if i < 10 or established else 0.
+        out = side * ll.update(DT, 15 - .04 * i, True, True, c, *lines(0.), .1, .1, False, False, False)
+        assert 0 <= out <= prev and prev - out <= K_RATE_DOWN * DT + 1e-12
+        if i == 0:
+          assert out < prev
+        prev = out
+      assert prev == 0. and ll.bins == bins
+
+
+def test_diverging_lines_are_not_learned():
+  ll = LaneLearn()
+  lx, ly, rx, ry = lines(0.)
+  for _ in range(100):
+    ll.update(DT, 15., True, True, 0., lx, ly, rx, [y + x * .3 for x, y in zip(rx, ry)], .95, .95, False, False, False)
+  assert not ll.bins and ll.k_out == 0.
+
+
+def test_invalid_probability_does_not_trigger_single_line_or_press_learning():
+  for p in (float("nan"), -1., 1.1):
+    ll = LaneLearn()
+    before = _left_bias(ll, 3, .9, .9)
+    bins = {k: b.copy() for k, b in ll.bins.items()}
+    for i in range(150):
+      k = ll.update(DT, 9., True, True, 0., *lines(-.3), p, .9, False, False, i == 0)
+      assert 0 <= k <= before
+      before = k
+    assert before == 0. and ll.bins == bins
+
+
+def test_lane_change_discards_previous_lane_until_reacquired():
+  for bl, lc in [(True, False), (False, True)]:
+    ll = _seeded({"S1": -.12})
+    for _ in range(100):
+      ll.update(DT, 15., True, True, 0., *lines(0.), .9, .9, False, False, False)
+    before = ll.k_out
+    assert 0 <= ll.update(DT, 15., True, True, 0., *lines(0.), .9, .9, bl, lc, False) < before
+    for _ in range(100):
+      ll.update(DT, 15., True, True, 0., *lines(0.), .1, .1, False, False, False)
+    assert ll.k_out == 0. and not ll.hist
+    for _ in range(100):
+      ll.update(DT, 15., True, True, 0., *lines(0.), .9, .9, False, False, False)
+    assert ll.k_out > 0.
