@@ -41,7 +41,7 @@ SECTION_OF: dict[str, str] = {
   "navi_slowdown": "내비", "nmirror": "내비", "navi_margin": "내비",
   "op_dm_alerts": "감시",
   "shadow_log": "학습", "curve_learn": "학습",
-  "curve_steer": "보정", "steer_timing": "보정", "speed_cal": "보정", "lane_center": "보정", "lane_offset": "보정",
+  "curve_steer": "보정", "steer_timing": "보정", "speed_cal": "보정", "lane_center": "보정", "lane_offset": "보정", "cam_height_fix": "보정",
 }
 
 

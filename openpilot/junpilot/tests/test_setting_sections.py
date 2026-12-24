@@ -24,7 +24,7 @@ def test_payload_shape():
 
 def test_calibration_group_contents():
   cal = {k for k in JUNPILOT_SETTINGS if section_of(k) == "보정"}
-  assert cal == {"curve_steer", "steer_timing", "speed_cal", "lane_center", "lane_offset", "steer_stock"}
+  assert cal == {"curve_steer", "steer_timing", "speed_cal", "lane_center", "lane_offset", "steer_stock", "cam_height_fix"}
 
 
 def test_main_group_has_only_simple_options():

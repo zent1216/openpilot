@@ -357,6 +357,9 @@ def main(demo=False):
   lat_smooth_seconds = op_first.lat_smooth_seconds(str(CP.steerControlType).endswith('angle'),
                                                    LAT_SMOOTH_SECONDS_ANGLE, LAT_SMOOTH_SECONDS, op_first.enabled())
   prev_action = log.ModelDataV2.Action()
+  # 준파일럿 (시험, 기본 꺼짐): PV5 카메라 높이 맞추기. 달리는 중에 바뀌지 않게 시동 때 한 번만 정함
+  from openpilot.junpilot import cam_height
+  jp_cam_height = cam_height.enabled(CP.carFingerprint)
 
   # 준파일럿: 측후방 감지 여부 (CarParams.enableBsm은 없어졌으므로 현대·기아 HAS_BSM 플래그로 판단)
   DH = DesireHelper(enable_bsm=CP.brand == "hyundai" and bool(CP.flags & (1 << 27)))
@@ -410,10 +413,10 @@ def main(demo=False):
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)
       dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['narrowRoadCameraState'].sensor))]
       main_intrinsics = dc.wide_road.intrinsics if main_wide_camera else dc.narrow_road.intrinsics
-      model_transform_main = get_warp_matrix(device_from_calib_euler, main_intrinsics, False).astype(np.float32)
+      model_transform_main = cam_height.fix(get_warp_matrix(device_from_calib_euler, main_intrinsics, False).astype(np.float32), False, jp_cam_height)
       has_wide_camera = use_extra_client or main_wide_camera
       extra_intrinsics = dc.wide_road.intrinsics if has_wide_camera else dc.narrow_road.intrinsics
-      model_transform_extra = get_warp_matrix(device_from_calib_euler, extra_intrinsics, True).astype(np.float32)
+      model_transform_extra = cam_height.fix(get_warp_matrix(device_from_calib_euler, extra_intrinsics, True).astype(np.float32), True, jp_cam_height)
       extrinsics_calibration_seen = True
 
     traffic_convention = np.zeros(2)

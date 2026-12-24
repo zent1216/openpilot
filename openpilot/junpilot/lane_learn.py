@@ -34,6 +34,7 @@ TAU = 0.8                 # 위치 평균 시간 (초)
 KP = 0.30                 # (m/s²)/m: 지금 벗어난 만큼 바로 되돌리는 몫 (10cm → 0.03)
 KI = 0.05                 # (m/s²)/(m·s): 칸에 쌓는 속도 (30cm 벗어난 채 20초 → 0.3)
 KI_CURVE = 0.15           # 커브 칸은 한 번 지나는 시간이 짧아 3배 빠르게 (12/15 로그: 오른쪽 커브에서 안쪽 50~77cm)
+UNLEARN = 3.0             # 넘어갔을 때 되돌리는 속도 배율
 C_MAX = 0.8               # 칸에 기억하는 보정 상한 (m/s²)
 A_MAX = 1.0               # 전체 보정 상한 (m/s²)
 A_RATE = 0.5             # 보정 변화 상한 (m/s² / 초): 커브에 들어갈 때 기억한 값으로 2초 안에
@@ -57,7 +58,7 @@ TURN_CURV = 0.02          # 1/m (반경 50m). 이보다 급한 곳(교차로 회
 # 운전자가 핸들을 잡았을 때
 PRESS_LOOKBACK = 1.5      # 초
 PRESS_MIN_ERR = 0.20      # m, 잡기 직전 평균 오차가 이보다 크면 '오파가 가운데를 못 잡은 곳'
-PRESS_GAIN = 0.5          # 한 번에 칸에 더하는 양 (m/s² / m): 40cm → 0.2
+PRESS_GAIN = 0.25         # 한 번에 칸에 더하는 양 (m/s² / m): 40cm → 0.1 (12/25: 0.5는 몇 번 잡으면 끝까지 차서 줄임)
 PRESS_COOLDOWN = 3.0      # 같은 잡기를 여러 번 세지 않게
 # 스스로 검사
 CHECK_MIN = 3000          # 이만큼(100Hz로 30초) 쌓여야 비교
@@ -65,8 +66,16 @@ CHECK_APPLY = 0.05        # 칸 보정이 이보다 크면 '쓰는 중'
 CHECK_WORSE = 1.15        # 쓰는 중 평균 오차가 기준의 이만큼 넘게 커지면
 CHECK_MARGIN = 0.03       # m
 GAIN_MIN = 0.25
+# 차선이 끊겼을 때 (12/25): 예전에는 1.5초 뒤 보정이 0으로 풀려서 그 구간에서 다시 왼쪽으로 붙었음
+WIDTH_TAU = 2.0           # 두 줄이 다 보일 때 차로 폭을 기억하는 평균 시간 (초)
+ONE_LINE_MAX_T = 10.0     # 한 줄만 보일 때 기억한 폭을 믿는 시간 (로그 확인: 10초 전 폭으로 가운데 오차 중앙 4cm, 90% 18cm)
+ONE_LINE_ERR = 0.35       # m. 한 줄로 잰 오차는 이만큼까지만 믿음 (차로가 넓어지는 합류·분기)
+ONE_LINE_FADE = 0.5       # 처음엔 두 줄과 같게, 끝날 때는 이 비율까지 줄여 씀
+NO_LINE_MAX_T = 8.0       # 두 줄 다 안 보일 때 배운 값을 유지하는 시간 (직진만)
+NO_LINE_A = 0.15          # m/s². 차선 없이 유지하는 보정 상한 (안 보이는 채로 세게 밀지 않게)
+NO_LINE_CURV = 0.002      # 1/m. 이보다 굽은 곳에서는 차선 없이 유지하지 않음
 
-VERSION = 4  # 12/15 부호 수정(2), 12/16 칸 섞기(3), 12/25(4): 1.0 이전 모델에서 배운 값은 버리고 새로 배움
+VERSION = 5  # 12/15 부호 수정(2), 12/16 칸 섞기(3), 12/25(4·5): 1.0 이전 값 버림, 저속에서 학습값이 끝까지 쌓이던 것 수정
 
 
 def _interp(x, xp, fp):
@@ -142,13 +151,17 @@ def _y_at(xs, ys, x: float) -> float:
   return float(ys[n - 1])
 
 
-def lane_error(left_x, left_y, right_x, right_y, v: float) -> tuple[float, float]:
-  """(위치 오차 m, 차로 폭 m). 오차는 지금 위치와 조금 앞 위치의 평균, + = 차가 가운데보다 오른쪽."""
+def lane_error(left_x, left_y, right_x, right_y, v: float, curv: float = 0.0) -> tuple[float, float]:
+  """(위치 오차 m, 차로 폭 m). 오차는 지금 위치와 조금 앞 위치의 평균, + = 차가 가운데보다 오른쪽.
+
+  curv: 지금 도는 곡률(+ 오른쪽). 앞 위치는 '이대로 돌면 도착할 곳'과 차로 가운데를 비교한다.
+  12/25 전에는 차가 똑바로 간다고 보고 비교해서, 커브에서 길이 휜 만큼을 '가운데에서 벗어남'으로 잘못 읽고
+  안쪽으로 밀었음 (15m 앞·반경 200m면 56cm)."""
   xp = min(max(v * PREVIEW_T, PREVIEW_X[0]), PREVIEW_X[1])
   l0, r0 = _y_at(left_x, left_y, 0.0), _y_at(right_x, right_y, 0.0)
   lp, rp = _y_at(left_x, left_y, xp), _y_at(right_x, right_y, xp)
   e0 = -(l0 + r0) / 2.0
-  ep = -(lp + rp) / 2.0
+  ep = curv * xp * xp / 2.0 - (lp + rp) / 2.0
   return 0.5 * (e0 + ep), r0 - l0
 
 
@@ -179,6 +192,9 @@ class LaneLearn:
     self.curv_f: float | None = None
     self.k_out = 0.0
     self.dirty = False
+    self.width_f: float | None = None   # 최근 두 줄이 보였을 때 차로 폭
+    self.one_t = 1e9                    # 두 줄이 마지막으로 다 보인 뒤 지난 시간
+    self.one_y: float | None = None     # 한 줄만 볼 때 직전 위치 오차 (다른 줄로 바뀌면 튀는 것 확인)
 
   def to_dict(self) -> dict:
     return {"v": VERSION, "bins": self.bins}
@@ -196,6 +212,28 @@ class LaneLearn:
     if b is None:
       b = self.bins[key] = _new_bin()
     return b
+
+  def _mix(self, weights) -> float:
+    """지금 상황 칸들에 기억한 보정 (새 칸을 만들지 않음)."""
+    return sum(w * self.bins[k]["c"] for k, w in weights if k in self.bins)
+
+  def _one_line(self, lx, ly, rx, ry, lp: float, rp: float, v: float, curv: float) -> float | None:
+    """한 줄만 또렷할 때 기억한 차로 폭으로 짐작한 위치 오차 (+ = 차가 오른쪽). 못 믿으면 None."""
+    if self.width_f is None or self.one_t > ONE_LINE_MAX_T or (lp >= MIN_PROB) == (rp >= MIN_PROB):
+      return None
+    half = self.width_f / 2.0
+    if lp >= MIN_PROB:
+      y = [float(a) + half for a in ly]
+      e, _ = lane_error(lx, y, lx, y, v, curv)
+    else:
+      y = [float(a) - half for a in ry]
+      e, _ = lane_error(rx, y, rx, y, v, curv)
+    # 보이던 줄이 옆 차로 줄로 바뀌면 위치가 튄다 → 두 줄이 다시 보일 때까지 쓰지 않음
+    if not math.isfinite(e) or (self.one_y is not None and abs(e - self.one_y) > ONE_LINE_ERR):
+      self.width_f = None
+      return None
+    self.one_y = e
+    return e
 
   def _on_press(self):
     """운전자가 핸들을 잡은 순간: 직전 1.5초에 크게 벗어나 있던 칸을 한 번에 고친다."""
@@ -242,11 +280,13 @@ class LaneLearn:
     if not active or not enabled:
       self.acc, self.err_f, self.bad_t = 0.0, None, 0.0
       self.curv_f, self.k_out = None, 0.0
+      self.width_f, self.one_t, self.one_y = None, 1e9, None
       self.hist.clear()
       self.press_prev = pressed
       return 0.0
 
-    err, width = lane_error(left_x, left_y, right_x, right_y, v)
+    path_curv = model_curv + self.k_out if math.isfinite(model_curv) else 0.0
+    err, width = lane_error(left_x, left_y, right_x, right_y, v, path_curv)
     # 칸 고르는 곡률은 1초 평균 (보정이 핸들을 흔들면 모델 곡률도 흔들리고, 그게 다시 칸을 바꾸는 고리를 끊음)
     if math.isfinite(model_curv):
       self.curv_f = model_curv if self.curv_f is None else self.curv_f + min(dt / CURV_TAU, 1.0) * (model_curv - self.curv_f)
@@ -263,6 +303,15 @@ class LaneLearn:
       self._on_press()
     self.press_prev = pressed
 
+    if lines_ok:
+      self.width_f = width if self.width_f is None or self.one_t > ONE_LINE_MAX_T else self.width_f + min(dt / WIDTH_TAU, 1.0) * (width - self.width_f)
+      self.one_t, self.one_y = 0.0, err
+    else:
+      self.one_t += dt
+    if blinker or lane_change:
+      self.width_f, self.one_y = None, None
+    one_err = None if lines_ok else self._one_line(left_x, left_y, right_x, right_y, left_p, right_p, v, path_curv)
+
     good = lines_ok and v >= MIN_V and not blinker and not lane_change and not pressed and not turning
     if lines_ok and v >= MIN_V and not blinker and not lane_change and not turning:
       self.hist.append((self.t, key, err))
@@ -274,10 +323,16 @@ class LaneLearn:
       a = min(dt / TAU, 1.0)
       self.err_f = err if self.err_f is None else self.err_f + a * (err - self.err_f)
       c_mix = 0.0
+      c_lim = min(C_MAX, k_limit(v) * max(v, 5.0) ** 2)
       for k, w in weights:
         bk = self._bin(k)
         ki = KI if k[0] == "S" else KI_CURVE
-        bk["c"] = min(max(bk["c"] + ki * bk["g"] * w * self.err_f * dt, -C_MAX), C_MAX)
+        # 저속은 핸들 상한 때문에 실제로 낼 수 있는 힘이 작다. 그 이상 쌓으면 속도가 붙을 때 한꺼번에 풀려 나옴 (12/25)
+        step = ki * bk["g"] * w * self.err_f * dt
+        if step * bk["c"] < 0.0:  # 배운 값이 지나쳐 반대쪽으로 넘어갔으면 더 빨리 되돌린다 (12/25)
+          step *= UNLEARN
+        if not (step * bk["c"] > 0.0 and abs(bk["c"]) >= c_lim):
+          bk["c"] = min(max(bk["c"] + step, -C_MAX), C_MAX)
         c_mix += w * bk["c"]
       b = self._bin(key)
       b["n"] += 1
@@ -291,6 +346,19 @@ class LaneLearn:
       self.bad_t = HOLD
       step = PRESS_DECAY * dt
       self.acc += min(max(-self.acc, -step), step)
+    elif one_err is not None and v >= MIN_V and not blinker and not lane_change:
+      # 한 줄만 보임: 기억한 차로 폭으로 가운데를 짐작해 계속 되돌린다. 짐작이므로 칸에는 쌓지 않음
+      self.bad_t = 0.0
+      e = min(max(one_err, -ONE_LINE_ERR), ONE_LINE_ERR)
+      self.err_f = e if self.err_f is None else self.err_f + min(dt / TAU, 1.0) * (e - self.err_f)
+      trust = 1.0 - (1.0 - ONE_LINE_FADE) * self.one_t / ONE_LINE_MAX_T
+      self._toward(min(max(self._mix(weights) + KP * trust * self.err_f, -A_MAX), A_MAX), dt)
+    elif (v >= MIN_V and not blinker and not lane_change and self.one_t <= NO_LINE_MAX_T and abs(curv_sel) < NO_LINE_CURV
+          and max(left_p, right_p) < MIN_PROB):
+      # 두 줄 다 안 보임(직진): 위치를 모르니 지금 벗어난 몫은 빼고, 배운 치우침만 유지
+      self.err_f = None
+      self.bad_t = 0.0
+      self._toward(min(max(self._mix(weights), -NO_LINE_A), NO_LINE_A), dt)
     else:
       self.bad_t += dt
       if self.bad_t >= HOLD:

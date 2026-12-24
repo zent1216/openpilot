@@ -1,7 +1,7 @@
 """차로 가운데 학습: 장난감 차량 모델로 닫힌 고리 시험 (실차 검증 아님)."""
 import numpy as np
 
-from openpilot.junpilot.lane_learn import LaneLearn, bin_key, lane_error, A_MAX, K_MAX, C_MAX
+from openpilot.junpilot.lane_learn import LaneLearn, bin_key, lane_error, A_MAX, K_MAX, C_MAX, NO_LINE_A
 
 DT = 0.01
 XS = list(np.linspace(0, 60, 33))
@@ -78,7 +78,7 @@ def test_press_boosts_bin():
   before = ll.bins["S1"]["c"]
   run(ll, toy, 0.5, press=lambda t: t > 0.2)
   assert ll.bins["S1"]["press"] == 1
-  assert ll.bins["S1"]["c"] > before + 0.1
+  assert ll.bins["S1"]["c"] > before + 0.05  # 12/25: 한 번에 배우는 양을 절반으로
 
 
 def test_limits_and_safety_conditions():
@@ -88,6 +88,8 @@ def test_limits_and_safety_conditions():
   assert abs(ll.bins["S1"]["c"]) <= C_MAX + 1e-9
   assert abs(ll.acc) <= A_MAX + 1e-9
   # 흐린 차선이면 보정이 천천히 0으로
+  run(ll, toy, 5, p=0.2)
+  assert abs(ll.acc) <= NO_LINE_A + 1e-6  # 잠깐은 배운 치우침만 작게 유지
   run(ll, toy, 10, p=0.2)
   assert abs(ll.acc) < 0.01
   # 꺼지면 0
@@ -233,3 +235,66 @@ def test_correction_grows_slowly_but_lets_go_fast():
   for _ in range(50):  # 0.5초 잡기
     k = ll.update(DT, 13.0, True, True, 0.0, *lines(0.0), 0.9, 0.9, False, False, True)
   assert abs(k) < 1e-4
+
+
+def curved(pos: float, curv: float, width: float = 3.4):
+  """차가 가운데에서 pos(오른쪽 +)이고 길이 curv(오른쪽 +)로 굽었을 때 차선."""
+  mid = [curv * x * x / 2 - pos for x in XS]
+  return XS, [m - width / 2 for m in mid], XS, [m + width / 2 for m in mid]
+
+
+def test_centered_car_in_curve_is_not_pushed_inside():
+  """12/25: 길이 휜 만큼을 '왼쪽에 있음'으로 읽고 커브 안쪽으로 밀던 버그. 가운데로 잘 돌고 있으면 밀지 않는다."""
+  for v, curv in ((10., .01), (14., .006), (22., .003), (10., -.01), (22., -.003)):
+    e, _ = lane_error(*curved(0., curv), v, curv)
+    assert abs(e) < 0.01
+    ll = LaneLearn()
+    k = 0.
+    for _ in range(1500):
+      k = ll.update(DT, v, True, True, curv, *curved(0., curv), .9, .9, False, False, False)
+    assert abs(k) * v * v < 0.02
+
+
+def test_low_speed_does_not_wind_up():
+  """저속은 핸들 상한 때문에 다 못 미는데, 학습값이 뒤에서 끝까지 쌓였다가 속도가 붙으면 풀려 나오지 않게."""
+  ll = LaneLearn()
+  v = 20 / 3.6
+  for _ in range(20000):
+    ll.update(DT, v, True, True, 0., *lines(-.3), .9, .9, False, False, False)
+  assert abs(ll.bins["S0"]["c"]) < 0.08
+
+
+def _left_bias(ll, secs, lp, rp, pos=-.25, v=9., jump=0.):
+  k = 0.
+  for _ in range(int(secs / DT)):
+    lx, ly, rx, ry = lines(pos)
+    k = ll.update(DT, v, True, True, 0., lx, [y + jump for y in ly], rx, ry, lp, rp, False, False, False)
+  return k
+
+
+def test_one_line_keeps_centering():
+  for lp, rp in ((.9, .1), (.1, .9)):
+    ll = LaneLearn()
+    a = _left_bias(ll, 10, .9, .9)
+    n = dict(ll.bins["S0"])
+    b = _left_bias(ll, 5, lp, rp)
+    assert a > 0 and b > .5 * a                    # 왼쪽에 있으면 계속 오른쪽으로
+    assert ll.bins["S0"]["c"] == n["c"]            # 짐작한 값은 배우지 않음
+    assert abs(_left_bias(ll, 15, lp, rp)) < 1e-5  # 오래되면 놓음
+
+
+def test_one_line_jump_is_ignored():
+  """보이던 왼쪽 줄이 옆 차로 줄로 바뀌면 따라가지 않는다."""
+  ll = LaneLearn()
+  _left_bias(ll, 10, .9, .9, pos=0.)
+  assert abs(_left_bias(ll, 5, .9, .1, pos=0., jump=-3.)) < 1e-4
+
+
+def test_no_line_holds_only_learned_bias_then_releases():
+  ll = LaneLearn()
+  _left_bias(ll, 60, .9, .9)
+  c = ll.bins["S0"]["c"]
+  assert c < 0
+  k = _left_bias(ll, 5, .1, .1)
+  assert 0 < k <= abs(c) / 81. + 1e-4
+  assert abs(_left_bias(ll, 10, .1, .1)) < 1e-5

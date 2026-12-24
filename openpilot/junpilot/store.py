@@ -46,6 +46,8 @@ JUNPILOT_SETTINGS = {
   "op1_first": {"type": "bool", "default": False, "label": "오파 1.0 조향 우선 (예전 조향 보정 끄기)", "ready": True},
   # 넥스트 전용 (12/22): 1.0 모델이 커브에서 안쪽 선을 밟는 버릇 보완 (junpilot/inner_guard.py). '조향 우선'을 켜도 따로 동작
   "inner_guard": {"type": "bool", "default": False, "label": "커브 안쪽 선 지키기 (시험)", "ready": True},
+  # 넥스트 전용 (12/25): PV5는 카메라가 높아 모델이 세상을 10%쯤 작게 봄 (junpilot/cam_height.py). 다음 시동부터 적용
+  "cam_height_fix": {"type": "bool", "default": False, "label": "PV5 카메라 높이 맞추기 (시험)", "ready": True},
   "steer_stock": {"type": "bool", "default": True, "label": "예전 조향 보정 끄기 (커브 배율·미리 꺾기·차로 위치 보정)", "ready": True},
   # 차로 가운데 학습 (12/15): 직진·커브 상황별로 오파가 가운데에서 벗어나는 만큼 배워서 자동으로 되돌림
   "center_learn": {"type": "bool", "default": True, "label": "차로 가운데 학습 (직진·커브 모두 가운데로)", "ready": True},
