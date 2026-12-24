@@ -43,7 +43,7 @@ JUNPILOT_SETTINGS = {
   # 순정 조향: 켜 두면 아래 조향 보정(커브 조향 양·시점, 커브 자가 학습 배율·미리 꺾기, 앞차 근접 중앙 유지,
   # 차로 가운데 맞추기·위치 보정)을 모두 끄고 모델 조향을 그대로 쓴다 (12/15 커브 안쪽·직진 오른쪽 쏠림 신고)
   # 넥스트 전용 (12/17): 켜면 1.0 모델과 겹치는 우리 조향 보정을 모두 끔 (junpilot/op_first.py). 다음 시동부터 완전히 적용
-  "op1_first": {"type": "bool", "default": False, "label": "오파 1.0 조향 우선 (우리 조향 보정 모두 끄기)", "ready": True},
+  "op1_first": {"type": "bool", "default": False, "label": "오파 1.0 조향 우선 (예전 조향 보정 끄기)", "ready": True},
   # 넥스트 전용 (12/22): 1.0 모델이 커브에서 안쪽 선을 밟는 버릇 보완 (junpilot/inner_guard.py). '조향 우선'을 켜도 따로 동작
   "inner_guard": {"type": "bool", "default": False, "label": "커브 안쪽 선 지키기 (시험)", "ready": True},
   "steer_stock": {"type": "bool", "default": True, "label": "예전 조향 보정 끄기 (커브 배율·미리 꺾기·차로 위치 보정)", "ready": True},

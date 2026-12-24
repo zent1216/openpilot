@@ -58,7 +58,7 @@ class _LL:
     pass
 
 
-def test_switch_turns_off_center_learn(tmp_path, monkeypatch):
+def test_switch_does_not_turn_off_center_learn(tmp_path, monkeypatch):
   monkeypatch.setenv("JUNPILOT_DIR", str(tmp_path))
   f = _method("selfdrive/controls/controlsd.py", "jp_lane_learn",
               {"DT_CTRL": 0.01, "LaneChangeState": types.SimpleNamespace(off=0)})
@@ -67,12 +67,13 @@ def test_switch_turns_off_center_learn(tmp_path, monkeypatch):
   model = types.SimpleNamespace(laneLines=[lane, lane, lane_r, lane_r], laneLineProbs=[0.9, 0.9, 0.9, 0.9],
                                 meta=types.SimpleNamespace(laneChangeState=0))
   cs = types.SimpleNamespace(vEgo=20.0, leftBlinker=False, rightBlinker=False, steeringPressed=False)
-  for on, expect in ((False, 0.001), (True, 0.0)):
-    store.set_settings({"center_learn": True, "op1_first": on})
+  # 12/25: 같이 꺼지는 바람에 가운데 학습이 안 돌고 있었음. 이제 자기 스위치로만 꺼짐
+  for learn, on, expect in ((True, False, 0.001), (True, True, 0.001), (False, True, 0.0)):
+    store.set_settings({"center_learn": learn, "op1_first": on})
     ll = _LL()
     self = types.SimpleNamespace(_jp_ll=ll, _jp_ll_save=0)
     assert f(self, cs, model, 0.0, True) == expect
-    assert ll.calls[-1] is (not on)
+    assert ll.calls[-1] is learn
 
 
 def test_both_smoothing_sites_use_switch():

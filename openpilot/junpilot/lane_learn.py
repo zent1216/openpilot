@@ -25,9 +25,9 @@ CURV_EDGES = (0.002, 0.006, 0.015)   # 1/m. 반경 약 500m 아래부터 커브,
 SPEED_EDGES = (40 / 3.6, 70 / 3.6)
 
 # 학습·제어 값
-MIN_V = 25 / 3.6          # 이 속도 아래에서는 쌓지 않음
+MIN_V = 10 / 3.6          # 이 속도 아래에서는 쌓지 않음 (12/25: 25 → 10, 정체에서 0.2m 왼쪽으로 붙음)
 MIN_PROB = 0.6            # 양쪽 차선 확신도
-WIDTH = (2.5, 4.6)        # 차로 폭 (m)
+WIDTH = (2.2, 4.6)        # 차로 폭 (m). 12/25: 로그의 35%가 2.5m보다 좁게 보여 아예 안 배우고 있었음
 PREVIEW_T = 0.6           # 앞을 내다보는 시간 (초): 커브에서 안쪽으로 파고드는 걸 미리 봄
 PREVIEW_X = (5.0, 25.0)   # 내다보는 거리 범위 (m)
 TAU = 0.8                 # 위치 평균 시간 (초)
@@ -42,9 +42,11 @@ K_MAX = 0.004             # 더하는 곡률 상한 (1/m). 0.002면 50km/h에서
 EDGE_BLEND = 0.35
 SPEED_BLEND = 6 / 3.6
 CURV_TAU = 1.0            # 칸 고르는 곡률 평균 시간 (초)
-# 저속 곡률 상한 (속도 km/h → 1/m): 30km/h에서 약 0.0006 (핸들 약 1.5도)
-K_LIMIT_BP = (25 / 3.6, 40 / 3.6, 60 / 3.6)
-K_LIMIT_V = (0.0004, 0.0012, K_MAX)
+# 저속 곡률 상한 (속도 km/h → 1/m): 15km/h까지 0.0012 (핸들 약 3도), 25~30km/h는 0.0008 (약 2도).
+# 12/25: 1.0 모델이 25km/h 아래에서 왼쪽으로 0.0006~0.002만큼 당겨 예전 상한 0.0004로는 못 이김.
+# 30km/h 근처는 12/16에 흔들렸던 곳이라 낮게 유지
+K_LIMIT_BP = (15 / 3.6, 25 / 3.6, 30 / 3.6, 40 / 3.6, 60 / 3.6)
+K_LIMIT_V = (0.0012, 0.0008, 0.0008, 0.0012, K_MAX)
 K_RATE = 0.002            # 더하는 곡률이 커지는 속도 상한 (1/m 초당). 줄어드는 쪽은 K_RATE_DOWN
 K_RATE_DOWN = 0.01
 MAX_JUMP = 0.6            # 위치가 한 번에 이만큼 튀면(차선 변경·합류·차선 오인식) 무시
@@ -64,7 +66,7 @@ CHECK_WORSE = 1.15        # 쓰는 중 평균 오차가 기준의 이만큼 넘�
 CHECK_MARGIN = 0.03       # m
 GAIN_MIN = 0.25
 
-VERSION = 3  # 12/15 부호 수정(2), 12/16 칸 섞기(3): 2에서 40km/h 아래 칸은 흔들리던 중에 배운 값이라 버림
+VERSION = 4  # 12/15 부호 수정(2), 12/16 칸 섞기(3), 12/25(4): 1.0 이전 모델에서 배운 값은 버리고 새로 배움
 
 
 def _interp(x, xp, fp):
@@ -161,10 +163,8 @@ class LaneLearn:
   def __init__(self, data: dict | None = None):
     self.bins: dict[str, dict] = {}
     ver = data.get("v") if isinstance(data, dict) else None
-    if ver in (2, VERSION) and isinstance(data.get("bins"), dict):
+    if ver == VERSION and isinstance(data.get("bins"), dict):
       for k, b in data["bins"].items():
-        if ver == 2 and (k == "S0" or k.endswith("s0")):
-          continue  # 2: 40km/h 아래 칸은 칸 경계 흔들림 중에 배운 값
         nb = _new_bin()
         nb.update({kk: b[kk] for kk in nb if kk in b})
         self.bins[k] = nb
@@ -178,7 +178,7 @@ class LaneLearn:
     self.key = ""
     self.curv_f: float | None = None
     self.k_out = 0.0
-    self.dirty = ver == 2  # 2에서 옮겼으면 새 형식으로 저장
+    self.dirty = False
 
   def to_dict(self) -> dict:
     return {"v": VERSION, "bins": self.bins}

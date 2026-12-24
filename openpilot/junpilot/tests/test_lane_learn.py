@@ -200,13 +200,24 @@ def test_low_speed_curvature_limit():
   assert abs(k) <= k_limit(30 / 3.6) + 1e-9
 
 
-def test_v2_data_drops_low_speed_bins_only():
-  from openpilot.junpilot.lane_learn import _new_bin
+def test_old_model_data_is_dropped():
+  # 1.0 이전 모델(버전 3까지)에서 배운 값은 쓰지 않음
+  from openpilot.junpilot.lane_learn import VERSION, _new_bin
   bins = {k: dict(_new_bin(), c=0.2) for k in ("S0", "L1s0", "S1", "R2s2")}
-  ll = LaneLearn({"v": 2, "bins": bins})
-  assert set(ll.bins) == {"S1", "R2s2"}
-  assert ll.dirty
-  assert LaneLearn({"v": 1, "bins": bins}).bins == {}
+  for v in (1, 2, 3):
+    assert LaneLearn({"v": v, "bins": bins}).bins == {}
+  assert set(LaneLearn({"v": VERSION, "bins": bins}).bins) == set(bins)
+
+
+def test_narrow_lane_and_jam_speed_are_corrected():
+  # 12/25: 폭 2.4m(로그의 35%)와 15km/h에서도 왼쪽 치우침을 오른쪽(+)으로 되돌림
+  xs = [0.0, 10.0, 20.0, 30.0]
+  for v, w in ((15 / 3.6, 2.8), (12.0, 2.4)):
+    ll = LaneLearn()
+    left_by = 0.2   # 차가 왼쪽으로 0.2m → 차선 가운데가 오른쪽(+)
+    for _ in range(1000):
+      k = ll.update(DT, v, True, True, 0.0, xs, [left_by - w / 2] * 4, xs, [left_by + w / 2] * 4, 0.9, 0.9, False, False, False)
+    assert k > 0.0003, (v, w, k)
 
 
 def test_correction_grows_slowly_but_lets_go_fast():

@@ -240,10 +240,8 @@ class Controls:
       if self._jp_ll_n <= 0:
         self._jp_ll_n = 100
         from openpilot.junpilot import store
-        from openpilot.junpilot import op_first
-        st = store.get_settings()
-        # '오파 1.0 조향 우선'이 켜져 있으면 차로 가운데 학습도 끔 (배운 값은 지우지 않음)
-        self._jp_ll_on = bool(st.get("center_learn", True)) and not op_first.enabled(st)
+        # 12/25: '오파 1.0 조향 우선'과 따로 동작. 같이 꺼져 있어서 12/18부터 가운데 학습이 한 번도 안 돌았음
+        self._jp_ll_on = bool(store.get_settings().get("center_learn", True))
         if not hasattr(self, "_jp_ll"):
           from openpilot.junpilot.lane_learn import LaneLearn
           self._jp_ll = LaneLearn(store.load("lane_learn.json", None))
