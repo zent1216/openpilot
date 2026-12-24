@@ -28,7 +28,7 @@ PARAMS_DIR = "/data/params/d"
 COOKIE = "junpilot_token"  # 관리 페이지(8082)와 같은 쿠키 (쿠키는 포트를 구분하지 않음)
 
 _job = {"name": "", "state": "", "log": "", "started": 0.0}
-BRANCHES = {"junpilot": "준파일럿", "junpilot-next": "준파일럿 넥스트"}  # junpilot/device.py 와 같게
+BRANCHES = {"junpilot": "준파일럿", "junpilot-next": "준파일럿 넥스트", "junpilot-next-codex": "1.0 넥스트 Codex"}  # junpilot/device.py 와 같게
 _job_lock = threading.Lock()
 
 
@@ -136,7 +136,7 @@ def action(name: str, body: dict):
              f"git fetch origin {branch} && git reset --hard origin/{branch} && "
              f"git submodule sync --recursive && git submodule update --init --recursive && rm -f prebuilt && {DROP_STAGED} && {REBOOT}")
   elif name == "switch_branch":
-    # 관리 페이지가 안 열려도 두 판(준파일럿 / 넥스트) 사이를 오갈 수 있게. 이 두 개만 허용
+    # 관리 페이지가 안 열려도 허용한 판 사이에서만 전환
     b = str(body.get("branch", ""))
     if b not in BRANCHES:
       raise ValueError("고를 수 없는 판이에요.")
@@ -187,6 +187,7 @@ button.main{background:#ff8a3d;color:#1a1205}pre{white-space:pre-wrap;word-break
 <button id="bk" onclick="act('restore_backup','업데이트 직전 버전으로 되돌리고 재부팅할까요?')">업데이트 직전 버전 복원</button>
 <button onclick="act('switch_branch','준파일럿(안정 판)을 받아서 바꾸고 재부팅할까요?\\n인터넷 연결이 필요해요.',{branch:'junpilot'})">준파일럿(안정 판)으로 바꾸기</button>
 <button onclick="act('switch_branch','준파일럿 넥스트(시험판)를 받아서 바꾸고 재부팅할까요?\\n인터넷 연결이 필요해요.',{branch:'junpilot-next'})">준파일럿 넥스트(시험판)로 바꾸기</button>
+<button onclick="act('switch_branch','1.0 넥스트 Codex(실차 미검증 시험판)를 받아서 바꾸고 재부팅할까요?\\n인터넷 연결이 필요해요.',{branch:'junpilot-next-codex'})">1.0 넥스트 Codex(실차 미검증 시험판)로 바꾸기</button>
 <button onclick="act('reboot','재부팅할까요?')">재부팅</button>
 <button onclick="act('diagnose','관리 페이지·차량 인식 문제를 진단할까요?')">진단 (관리 페이지·차량 인식)</button></div>
 <div class="card"><h2>작업 기록</h2><pre id="job">없음</pre></div>

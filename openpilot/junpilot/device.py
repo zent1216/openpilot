@@ -53,8 +53,8 @@ def calibration_info(rpy, status, percent, pitch_limits, yaw_limits, source=None
   return out
 
 
-# 관리 페이지에서 고를 수 있는 판 (이 두 개만. 아무 브랜치나 받지 않게)
-BRANCHES = {"junpilot": "준파일럿", "junpilot-next": "준파일럿 넥스트"}
+# 관리 페이지에서 고를 수 있는 판 (허용 목록 외의 브랜치는 거부)
+BRANCHES = {"junpilot": "준파일럿", "junpilot-next": "준파일럿 넥스트", "junpilot-next-codex": "1.0 넥스트 Codex"}
 
 
 def _s(v) -> str:

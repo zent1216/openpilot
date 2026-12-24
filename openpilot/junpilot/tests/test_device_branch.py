@@ -16,7 +16,7 @@ def _dev(**params):
   return d
 
 
-def test_set_branch_only_two_and_starts_download():
+def test_set_branch_allowlist_and_starts_download():
   d = _dev(GitBranch=b"junpilot")
   for bad in ("master", "release3", "junpilot ", "", "junpilot-next2"):
     with pytest.raises(ValueError):
@@ -31,4 +31,16 @@ def test_set_branch_only_two_and_starts_download():
 def test_branch_state_defaults_to_current():
   st = _dev(GitBranch=b"junpilot-next").branch_state()
   assert st["current"] == st["target"] == "junpilot-next"
-  assert [c["id"] for c in st["choices"]] == ["junpilot", "junpilot-next"]
+  assert [c["id"] for c in st["choices"]] == ["junpilot", "junpilot-next", "junpilot-next-codex"]
+
+
+def test_codex_round_trip():
+  from openpilot.junpilot import recovery
+  assert device.BRANCHES == recovery.BRANCHES
+  for current, target in (("junpilot-next", "junpilot-next-codex"), ("junpilot-next-codex", "junpilot-next"), ("junpilot-next-codex", "junpilot")):
+    d = _dev(GitBranch=current.encode())
+    assert d.set_branch(target)
+    assert d.branch_state()["target"] == target and d.calls == [True]
+    with pytest.raises(ValueError):
+      d.set_branch("junpilot-next-codex-other")
+    assert d.calls == [True]

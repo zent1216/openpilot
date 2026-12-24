@@ -33,9 +33,10 @@ class FakeDevice:
     return True
 
   def branch_state(self):
+    from openpilot.junpilot.device import BRANCHES
     cur = self.params.get("GitBranch", "junpilot")
     return {"current": cur, "target": self.params.get("UpdaterTargetBranch") or cur,
-            "choices": [{"id": "junpilot", "name": "준파일럿"}, {"id": "junpilot-next", "name": "준파일럿 넥스트"}]}
+            "choices": [{"id": k, "name": v} for k, v in BRANCHES.items()]}
 
   def set_branch(self, b):
     from openpilot.junpilot.device import BRANCHES
@@ -306,15 +307,16 @@ def test_branch_switch_api(env):
   app, dev, base = env
   s = paired(app, base)
   st = s.get(base + "/api/status").json()
-  assert st["branch"]["current"] == "junpilot" and [c["id"] for c in st["branch"]["choices"]] == ["junpilot", "junpilot-next"]
+  assert st["branch"]["current"] == "junpilot" and [c["id"] for c in st["branch"]["choices"]] == ["junpilot", "junpilot-next", "junpilot-next-codex"]
   assert s.post(base + "/api/branch", json={"branch": "master"}).status_code == 400
-  r = s.post(base + "/api/branch", json={"branch": "junpilot-next"})
-  assert r.status_code == 200 and r.json()["branch"]["target"] == "junpilot-next"
+  dev.params["GitBranch"] = "junpilot-next"
+  r = s.post(base + "/api/branch", json={"branch": "junpilot-next-codex"})
+  assert r.status_code == 200 and r.json()["branch"]["target"] == "junpilot-next-codex"
   assert dev.update_req == "download"
   dev.onroad = True   # 주행 중(P단 아님)에는 막힘
   dev.update_req = None
   assert s.post(base + "/api/branch", json={"branch": "junpilot"}).status_code == 403
-  assert dev.update_req is None and dev.params["UpdaterTargetBranch"] == "junpilot-next"
+  assert dev.update_req is None and dev.params["UpdaterTargetBranch"] == "junpilot-next-codex"
 
 
 def test_gap_settings_merged_into_one(env):

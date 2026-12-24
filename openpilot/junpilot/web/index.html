@@ -491,8 +491,8 @@ async function loadStatus() {
   renderBranch(s);
 }
 
-// ---- 쓰는 판 (준파일럿 / 준파일럿 넥스트) ----
-const BR_DESC = {'junpilot': '지금까지 써 온 안정 판이에요.', 'junpilot-next': '오픈파일럿 1.0 위에 준파일럿을 얹은 판이에요. 아직 시험 중이에요.'};
+// ---- 쓰는 판 (안정판 / 넥스트 / Codex) ----
+const BR_DESC = {'junpilot-next-codex': '1.0 기반 커브 차로 보정 시험판입니다. 실차 검증 전입니다.', 'junpilot': '지금까지 써 온 안정 판이에요.', 'junpilot-next': '오픈파일럿 1.0 위에 준파일럿을 얹은 판이에요. 아직 시험 중이에요.'};
 let brPick = null, brLast = null;
 function renderBranch(s) {
   const b = s.branch; if (!b) { $('#br-card').classList.add('hidden'); return; }
@@ -504,7 +504,7 @@ function renderBranch(s) {
   if (brPick === null || locked) brPick = b.target || b.current;
   const name = id => (b.choices.find(c => c.id === id) || {}).name || id;
   $('#br-opts').innerHTML = b.choices.map(c => `<div class="opt${c.id === brPick ? ' on' : ''}${locked ? ' dis' : ''}" onclick="${locked ? '' : `brPick='${esc(c.id)}';renderBranch(brLast)`}">`
-    + `<span class="dot"></span><div><b>${esc(c.name)} ${c.id === b.current ? '<span class="pill ok">지금 쓰는 중</span>' : ''}${c.id === 'junpilot-next' ? ' <span class="pill acc">시험판</span>' : ''}</b>`
+    + `<span class="dot"></span><div><b>${esc(c.name)} ${c.id === b.current ? '<span class="pill ok">지금 쓰는 중</span>' : ''}${c.id.startsWith('junpilot-next') ? ' <span class="pill acc">시험판</span>' : ''}</b>`
     + `<small>${esc(BR_DESC[c.id] || '')}</small></div></div>`).join('');
   const prog = s.update_progress;
   let st = '';
@@ -539,7 +539,7 @@ async function branchAct() {
   const back = brPick === b.current;
   const msg = back ? `${name}(으)로 되돌릴까요?\n\n원래 판을 다시 받아요. 다 받은 뒤 재부팅하면 원래대로 켜져요.`
     : `${name}(으)로 바꿀까요?\n\n· 새 판을 받은 뒤 재부팅하면 바뀌어요.\n· 설정은 그대로 이어져요.\n· 첫 부팅은 평소보다 오래 걸릴 수 있어요 (10분 넘게 걸릴 수도 있어요).\n· 마음에 안 들면 여기서 다시 되돌릴 수 있어요. 켜지지 않으면 복구 페이지(주소 끝 :8083)에서 되돌려요.`
-      + (brPick === 'junpilot-next' ? '\n\n시험판이에요. 처음 쓸 때는 꼭 주차한 곳에서 켜 보고, 운전 중에는 늘 핸들을 잡을 준비를 해 주세요.' : '');
+      + (brPick.startsWith('junpilot-next') ? '\n\n시험판이에요. 처음 쓸 때는 꼭 주차한 곳에서 켜 보고, 운전 중에는 늘 핸들을 잡을 준비를 해 주세요.' : '');
   if (!confirm(msg)) return;
   try {
     const j = await post('/api/branch', {branch: brPick});
