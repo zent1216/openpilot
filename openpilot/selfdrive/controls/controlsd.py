@@ -90,8 +90,8 @@ class Controls:
         self._jp_learn_on = False
     return self._jp_learner if self._jp_learn_on else None
 
-  def jp_close_lead_center(self, CS, model_v2) -> float:
-    """근접 앞차 차로 중앙 유지 보정 곡률 (설정에서 끄면 0). 입력이 이상하면 0."""
+  def jp_close_lead_center(self, CS, model_v2, model_curv: float) -> float:
+    """근접 앞차 차로 중앙 유지 보정 곡률 (설정에서 끄면 0). 입력이 이상하면 0. 모듈 안 부호는 음수 = 오른쪽."""
     self._jp_center_n = getattr(self, "_jp_center_n", 0) - 1
     if self._jp_center_n <= 0:
       self._jp_center_n = 100
@@ -101,6 +101,8 @@ class Controls:
       except Exception:
         self._jp_center_on = False
     if not getattr(self, "_jp_center_on", False):
+      if hasattr(self, "_jp_center"):
+        self._jp_center.reset()
       return 0.0
     try:
       if not hasattr(self, "_jp_center"):
@@ -111,11 +113,13 @@ class Controls:
         self._jp_center.reset()
         return 0.0
       lead = self.sm['radarState'].leadOne if self.sm.valid['radarState'] else None
-      blocked = bool(CS.steeringPressed or CS.leftBlinker or CS.rightBlinker or
+      # 핸들 토크 + = 왼쪽 (PV5 로그로 확인)
+      blocked = bool((CS.steeringPressed and CS.steeringTorque > 0) or CS.leftBlinker or CS.rightBlinker or
                      model_v2.meta.laneChangeState != LaneChangeState.off)
       return self._jp_center.update(DT_CTRL, CS.vEgo, bool(lead is not None and lead.present),
                                     float(lead.dRel) if lead is not None else 0.0,
-                                    float(lines[1].y[0]), float(lines[2].y[0]), float(probs[1]), float(probs[2]), blocked)
+                                    float(lines[1].y[0]), float(lines[2].y[0]), float(probs[1]), float(probs[2]), blocked, model_curv,
+                                    bool(CS.steeringPressed and CS.steeringTorque < 0))
     except Exception:
       return 0.0
 
@@ -441,15 +445,20 @@ class Controls:
     # 준파일럿: 앱에서 정한 커브 조향 양 × 커브 자가 학습 배율 (각도 조향 차)
     if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
       model_curv = new_desired_curvature
+      # 앞차 근접 차로 중앙 유지 (12/24): 정체에서 모델이 왼쪽으로 붙는 버릇. 예전 조향 보정·'조향 우선'과 상관없이 동작
+      if CC.latActive:
+        close_corr = -self.jp_close_lead_center(CS, model_v2, model_curv)
+      else:
+        close_corr = 0.0
+        if hasattr(self, "_jp_center"):
+          self._jp_center.reset()
       learn = self.jp_curve_learn()
       if learn is not None:
         learn.update(time.monotonic(), CS.vEgo, model_curv, self.curvature, CC.latActive, CS.steeringPressed,
                      CS.leftBlinker or CS.rightBlinker)
       stock = self.jp_steer_stock()
       if CC.latActive and stock:
-        # 순정 조향: 모델 곡률을 그대로 씀 (커브 배율·미리 꺾기·앞차 근접·차로 가운데 보정 모두 끔)
-        if hasattr(self, "_jp_center"):
-          self._jp_center.reset()
+        # 순정 조향: 모델 곡률을 그대로 씀 (커브 배율·미리 꺾기·차로 가운데 보정 모두 끔)
         if hasattr(self, "_jp_lane"):
           self._jp_lane.reset()
       elif CC.latActive:
@@ -462,18 +471,14 @@ class Controls:
           vx, yr = list(model_v2.velocity.x), list(model_v2.orientationRate.z)
           new_desired_curvature += (curvature_ahead(vx, yr, ModelConstants.T_IDXS, tau) -
                                     curvature_ahead(vx, yr, ModelConstants.T_IDXS, 0.0))
-        # 앞차에 바짝 붙었을 때 왼쪽으로 파고들면 차로 중앙 쪽으로 작게 되돌림 (오른쪽으로만, 상한 있음)
-        # 12/15: 이 두 모듈은 안에서 '+ = 왼쪽'으로 계산한다. 오파 곡률은 '+ = 오른쪽'이라 부호를 바꿔 더한다
+        # 12/15: 이 모듈과 앞차 근접 보정은 안에서 '+ = 왼쪽'으로 계산한다. 오파 곡률은 '+ = 오른쪽'이라 부호를 바꿔 더한다
         # (예전엔 그대로 더해서 반대쪽으로 밀었음)
-        close_corr = -self.jp_close_lead_center(CS, model_v2)
-        new_desired_curvature += close_corr
         # 차로 가운데 맞추기 + 차로 위치 보정(cm): 한쪽으로 붙어 가는 버릇을 몇 초 평균으로 천천히 되돌림
         new_desired_curvature -= self.jp_lane_center(CS, model_v2, model_curv, abs(close_corr) > 1e-6)
       else:
-        if hasattr(self, "_jp_center"):
-          self._jp_center.reset()
         if hasattr(self, "_jp_lane"):
           self._jp_lane.reset()
+      new_desired_curvature += close_corr
       # 차로 가운데 학습 (12/15): 상황별로 가운데에서 벗어나는 만큼 배워서 되돌림. 순정 조향과 상관없이 동작
       new_desired_curvature += self.jp_lane_learn(CS, model_v2, model_curv, bool(CC.latActive))
       # 커브 안쪽 선 지키기 (12/22, 기본 꺼짐): 안쪽 선에 너무 가까우면 조금 덜 꺾음. 바깥쪽으로만, 크기 제한 있음
