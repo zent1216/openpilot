@@ -73,6 +73,8 @@ ONE_LINE_ERR = 0.35       # m. 한 줄로 잰 오차는 이만큼까지만 믿�
 ONE_LINE_FADE = 0.5       # 처음엔 두 줄과 같게, 끝날 때는 이 비율까지 줄여 씀
 NO_LINE_MAX_T = 8.0       # 두 줄 다 안 보일 때 배운 값을 유지하는 시간 (직진만)
 NO_LINE_A = 0.15          # m/s². 차선 없이 유지하는 보정 상한 (안 보이는 채로 세게 밀지 않게)
+NO_LINE_ACC = 0.45         # m/s². 저속은 모델 곡률이 잔잔하게 흔들려도 0.002를 쉽게 넘음 → 도는 세기(v²·곡률)로도 봐서 직진을 커브로 착각하지 않게
+NO_LINE_CURV_MAX = 0.008  # 1/m. 아무리 느려도 이보다 굽으면 커브
 NO_LINE_CURV = 0.002      # 1/m. 이보다 굽은 곳에서는 차선 없이 유지하지 않음
 
 VERSION = 5  # 12/15 부호 수정(2), 12/16 칸 섞기(3), 12/25(4·5): 1.0 이전 값 버림, 저속에서 학습값이 끝까지 쌓이던 것 수정
@@ -151,7 +153,7 @@ def _y_at(xs, ys, x: float) -> float:
   return float(ys[n - 1])
 
 
-def lane_error(left_x, left_y, right_x, right_y, v: float, curv: float = 0.0) -> tuple[float, float]:
+def lane_error(left_x, left_y, right_x, right_y, v: float, curv: float = 0.0, *, single: bool = False) -> tuple[float, float]:
   """(위치 오차 m, 차로 폭 m). 오차는 지금 위치와 조금 앞 위치의 평균, + = 차가 가운데보다 오른쪽.
 
   curv: 지금 도는 곡률(+ 오른쪽). 앞 위치는 '이대로 돌면 도착할 곳'과 차로 가운데를 비교한다.
@@ -162,7 +164,11 @@ def lane_error(left_x, left_y, right_x, right_y, v: float, curv: float = 0.0) ->
   lp, rp = _y_at(left_x, left_y, xp), _y_at(right_x, right_y, xp)
   e0 = -(l0 + r0) / 2.0
   ep = curv * xp * xp / 2.0 - (lp + rp) / 2.0
-  return 0.5 * (e0 + ep), r0 - l0
+  # 한 줄 추정은 같은 배열을 양쪽에 전달한다. 두 줄일 때만 전방 폭을 검사한다.
+  width = r0 - l0
+  if not single and not WIDTH[0] <= rp - lp <= WIDTH[1]:
+    width = math.nan
+  return 0.5 * (e0 + ep), width
 
 
 def _new_bin() -> dict:
@@ -224,10 +230,10 @@ class LaneLearn:
     half = self.width_f / 2.0
     if lp >= MIN_PROB:
       y = [float(a) + half for a in ly]
-      e, _ = lane_error(lx, y, lx, y, v, curv)
+      e, _ = lane_error(lx, y, lx, y, v, curv, single=True)
     else:
       y = [float(a) - half for a in ry]
-      e, _ = lane_error(rx, y, rx, y, v, curv)
+      e, _ = lane_error(rx, y, rx, y, v, curv, single=True)
     # 보이던 줄이 옆 차로 줄로 바뀌면 위치가 튄다 → 두 줄이 다시 보일 때까지 쓰지 않음
     if not math.isfinite(e) or (self.one_y is not None and abs(e - self.one_y) > ONE_LINE_ERR):
       self.width_f = None
@@ -294,23 +300,33 @@ class LaneLearn:
     weights = bin_weights(curv_sel, v)
     key = max(weights, key=lambda kw: kw[1])[0]
     self.key = key
-    lines_ok = (left_p >= MIN_PROB and right_p >= MIN_PROB and math.isfinite(err) and WIDTH[0] <= width <= WIDTH[1]
+    probs_ok = 0. <= left_p <= 1. and 0. <= right_p <= 1.
+    pair = left_p >= MIN_PROB and right_p >= MIN_PROB
+    geometry_ok = math.isfinite(err) and WIDTH[0] <= width <= WIDTH[1]
+    lines_ok = (probs_ok and pair and geometry_ok
                 and (self.err_f is None or abs(err - self.err_f) <= MAX_JUMP))
-
-    # 운전자가 핸들을 잡는 순간 (직전 상황으로 판단)
-    turning = abs(model_curv) > TURN_CURV
-    if pressed and not self.press_prev and not blinker and not lane_change and not turning:
-      self._on_press()
-    self.press_prev = pressed
 
     if lines_ok:
       self.width_f = width if self.width_f is None or self.one_t > ONE_LINE_MAX_T else self.width_f + min(dt / WIDTH_TAU, 1.0) * (width - self.width_f)
       self.one_t, self.one_y = 0.0, err
     else:
       self.one_t += dt
-    if blinker or lane_change:
-      self.width_f, self.one_y = None, None
     one_err = None if lines_ok else self._one_line(left_x, left_y, right_x, right_y, left_p, right_p, v, path_curv)
+    # 평균 곡률이 직진에 머무는 진입 구간도 포함한다. 신뢰할 수 있는 두 줄이
+    # 다시 들어오기 전에는 커브가 끝나도 이전 차로의 직진 보정을 되살리지 않는다.
+    no_line_curv = min(max(NO_LINE_CURV, NO_LINE_ACC / max(v, 1.0) ** 2), NO_LINE_CURV_MAX)
+    curve = not math.isfinite(model_curv) or max(abs(model_curv), abs(curv_sel)) >= no_line_curv
+    release = (blinker or lane_change or not probs_ok or (pair and not geometry_ok)
+               or (not lines_ok and one_err is None and curve))
+    if release:
+      self.width_f, self.one_t, self.one_y = None, 1e9, None
+      self.hist.clear()
+
+    # 차로를 잃거나 바꾸는 순간의 개입은 이전 차로에 학습하지 않는다.
+    turning = abs(model_curv) > TURN_CURV
+    if pressed and not self.press_prev and not release and not turning:
+      self._on_press()
+    self.press_prev = pressed
 
     good = lines_ok and v >= MIN_V and not blinker and not lane_change and not pressed and not turning
     if lines_ok and v >= MIN_V and not blinker and not lane_change and not turning:
@@ -318,6 +334,7 @@ class LaneLearn:
     while self.hist and self.hist[0][0] < self.t - PRESS_LOOKBACK - 0.5:
       self.hist.popleft()
 
+    decaying = False
     if good:
       self.bad_t = 0.0
       a = min(dt / TAU, 1.0)
@@ -340,11 +357,12 @@ class LaneLearn:
       self._check(b, err)
       self.dirty = True
       self._toward(min(max(c_mix + KP * self.err_f, -A_MAX), A_MAX), dt)
-    elif pressed or turning:
-      # 운전자가 핸들을 잡거나 급하게 도는 중이면 보정을 바로 뺀다 (운전자와 다투지 않게)
+    elif pressed or turning or release:
+      decaying = True
+      # 차로 신뢰가 깨지면 유지 시간 없이 해제. 운전자 개입과 급회전은 기존 빠른 해제 유지.
       self.err_f = None
       self.bad_t = HOLD
-      step = PRESS_DECAY * dt
+      step = (PRESS_DECAY if pressed or turning else DECAY) * dt
       self.acc += min(max(-self.acc, -step), step)
     elif one_err is not None and v >= MIN_V and not blinker and not lane_change:
       # 한 줄만 보임: 기억한 차로 폭으로 가운데를 짐작해 계속 되돌린다. 짐작이므로 칸에는 쌓지 않음
@@ -353,7 +371,7 @@ class LaneLearn:
       self.err_f = e if self.err_f is None else self.err_f + min(dt / TAU, 1.0) * (e - self.err_f)
       trust = 1.0 - (1.0 - ONE_LINE_FADE) * self.one_t / ONE_LINE_MAX_T
       self._toward(min(max(self._mix(weights) + KP * trust * self.err_f, -A_MAX), A_MAX), dt)
-    elif (v >= MIN_V and not blinker and not lane_change and self.one_t <= NO_LINE_MAX_T and abs(curv_sel) < NO_LINE_CURV
+    elif (v >= MIN_V and not blinker and not lane_change and self.one_t <= NO_LINE_MAX_T and not curve
           and max(left_p, right_p) < MIN_PROB):
       # 두 줄 다 안 보임(직진): 위치를 모르니 지금 벗어난 몫은 빼고, 배운 치우침만 유지
       self.err_f = None
@@ -362,6 +380,7 @@ class LaneLearn:
     else:
       self.bad_t += dt
       if self.bad_t >= HOLD:
+        decaying = True
         self.err_f = None
         # 차선이 흐리거나 깜빡이·차선 변경·저속: 위치를 확인할 수 없으니 보정을 천천히 0으로
         step = DECAY * dt
@@ -370,6 +389,9 @@ class LaneLearn:
     vv = max(v, 5.0)
     lim = k_limit(v)
     target = min(max(-self.acc / (vv * vv), -lim), lim)  # acc + = 왼쪽으로 → 오파 곡률은 음수
+    # 감속 시 1/v² 때문에 풀고 있는 보정 곡률이 오히려 커지지 않도록 한다.
+    if decaying:
+      target = min(max(target, min(0., self.k_out)), max(0., self.k_out))
     # 곡률 변화 속도 제한: 커지는 쪽은 천천히, 0 쪽으로 줄어드는 쪽은 빠르게 (운전자와 다투지 않게)
     shrinking = abs(target) < abs(self.k_out) and target * self.k_out >= 0.0
     step = (K_RATE_DOWN if shrinking or pressed or turning else K_RATE) * dt
