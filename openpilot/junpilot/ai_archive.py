@@ -6,11 +6,12 @@ import re
 import shutil
 import socket
 import stat
+import struct
 import threading
 import time
 
 from openpilot.junpilot import store
-from openpilot.junpilot.ai_record import RECORD, SCHEMA, PREFIX, endpoint
+from openpilot.junpilot.ai_record import CONTROL, MISSING, MODEL_SIZE, RECORD, SCHEMA, PREFIX, endpoint
 
 LIMIT = 1024**3
 RESERVE = 3 * 1024**3
@@ -70,6 +71,24 @@ class Archive:
     self.checked = 0.
     self.enabled = False
     self.writing = False
+    self.models = {}
+    self.controls = {}
+
+  def ingest(self, data, now):
+    # Join by camera EOF, independent of delivery order. Do not substitute a nearby frame.
+    if len(data) == MODEL_SIZE:
+      self.models[PREFIX.unpack_from(data)[3]] = (data, now)
+    elif len(data) == CONTROL.size + 8:
+      self.controls[struct.unpack_from("<Q", data)[0]] = data[8:]
+    while len(self.controls) > 20:
+      self.controls.pop(next(iter(self.controls)))
+    while self.models:
+      stamp = next(iter(self.models))
+      packet, start = self.models[stamp]
+      if stamp not in self.controls and now - start < .25 and len(self.models) < 10:
+        break
+      self.models.pop(stamp)
+      self.receive(packet + self.controls.pop(stamp, MISSING), now)
 
   def mark(self, kind):
     if kind not in EVENTS:
@@ -117,7 +136,8 @@ class Archive:
       dest = base / self.route
       dest.mkdir(exist_ok=True)
       path = dest / f"{time.time_ns()}.jpa"
-      header = {"version": 1, "route": self.route, "commit": param(self.dev, "GitCommit"), "model": "driving_supercombo",
+      header = {"version": 2, "route": self.route, "commit": param(self.dev, "GitCommit"), "model": "driving_supercombo",
+                "openpilot": param(self.dev, "Version"), "checkpoint": data[MODEL_SIZE-128:MODEL_SIZE].rstrip(b"\0").decode(),
                 "schema": SCHEMA, "record_bytes": RECORD.itemsize, "start_seq": seq}
       with path.open("xb") as f:
         f.write((json.dumps(header) + "\n").encode())
@@ -142,8 +162,12 @@ class Archive:
         try:
           data = sock.recv(RECORD.itemsize + 1)
           self.writing = True
-          self.receive(data, time.monotonic())
+          self.ingest(data, time.monotonic())
         except TimeoutError:
+          try:
+            self.ingest(b"", time.monotonic())
+          except Exception:
+            self.state = "기록 종료 오류"
           self.checked = 0
           self.path = None
           self.state = "기록 대기"

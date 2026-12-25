@@ -51,6 +51,12 @@ class Controls:
     # 롱컨에서도 만든다: 커브·단속 감속 목표를 롱컨 크루즈 상한으로 씀 (예전엔 롱컨이면 안 만들어서 단속 감속이 빠졌음)
     self.jp_speed = SpeedPlanner()
     self.jp_gap = AutoGap()
+    self.jp_telemetry = None
+    try:
+      from openpilot.junpilot.ai_record import Sender
+      self.jp_telemetry = Sender()
+    except Exception:
+      cloudlog.warning("junpilot steering telemetry unavailable")
     self._jp_steer = (1.0, 0.0, 0)
 
     self.steer_limited_by_safety = False
@@ -440,6 +446,7 @@ class Controls:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+    self.jp_before = new_desired_curvature
     # 준파일럿: 앱에서 정한 커브 조향 양 × 커브 자가 학습 배율 (각도 조향 차)
     if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
       model_curv = new_desired_curvature
@@ -618,6 +625,11 @@ class Controls:
     cc_send.valid = CS.canValid
     cc_send.carControl = CC
     self.pm.send('carControl', cc_send)
+    if self.jp_telemetry is not None:
+      try:
+        self.jp_telemetry.steering(self.sm, self.VM, CC, self.jp_before, self.CP.steerControlType == car.CarParams.SteerControlType.angle)
+      except Exception:
+        pass
 
   def run(self):
     rk = Ratekeeper(100, print_delay_threshold=None)

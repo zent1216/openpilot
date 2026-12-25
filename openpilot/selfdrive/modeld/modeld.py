@@ -160,6 +160,7 @@ class ModelState:
     self.state_pairs = {name: f'next_{name}' for name in self.input_shapes if f'next_{name}' in jits['metadata']['output_shapes']}
     self.vision_input_names = ('img', 'big_img')
     self.output_slices = pickle.loads(base64.b64decode(jits['metadata']['metadata']['output_slices']))
+    self.jp_checkpoint = str(jits['metadata']['metadata'].get('model_checkpoint', 'unknown')).encode()[:128]
 
     self.prev_desire = np.zeros(ModelConstants.DESIRE_LEN, dtype=np.float32)
     self.chestnut = chestnut
@@ -505,7 +506,7 @@ def main(demo=False):
       pm.send('cameraOdometry', posenet_send)
       if telemetry is not None:
         try:
-          telemetry.send(run_count, meta_main, meta_extra, model, model_output, sm, modelv2_send.modelV2)
+          telemetry.send(run_count, meta_main, meta_extra, model, model_output, sm, modelv2_send.modelV2, jp_cam_height)
         except Exception:
           # A late or unavailable recorder must never delay or stop the driving model.
           pass
