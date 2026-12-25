@@ -315,6 +315,14 @@ def main(demo=False):
   params.put_bool("ChestnutLoading", False)
   cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting")
 
+  telemetry = None
+  if not demo:
+    try:
+      from openpilot.junpilot.ai_record import Sender
+      telemetry = Sender()
+    except Exception:
+      cloudlog.warning("junpilot telemetry unavailable")
+
   config_realtime_process(7, 54)
 
   # messaging
@@ -495,6 +503,12 @@ def main(demo=False):
       pm.send('modelV2', modelv2_send)
       pm.send('drivingModelData', drivingdata_send)
       pm.send('cameraOdometry', posenet_send)
+      if telemetry is not None:
+        try:
+          telemetry.send(run_count, meta_main, meta_extra, model, model_output, sm, modelv2_send.modelV2)
+        except Exception:
+          # A late or unavailable recorder must never delay or stop the driving model.
+          pass
     last_vipc_frame_id = meta_main.frame_id
 
 if __name__ == "__main__":

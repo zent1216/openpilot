@@ -221,6 +221,9 @@ class IssueLog:
 
   def add(self, kind: str, v: float, data: dict) -> dict:
     now = self.wall()
+    callback = getattr(self, "on_event", None)
+    if callback is not None:
+      callback(kind)
     with self.lock:
       for i in reversed(self.items):
         if now - i.get("last", i["wall"]) > MERGE_TIME or i["wall"] > now:

@@ -20,6 +20,7 @@ from urllib.parse import urlparse, unquote, parse_qs
 from openpilot.junpilot import store, drive, gdrive, tracker, discovery
 from openpilot.junpilot import live_settings
 from openpilot.junpilot.issues import KEEP_DAYS, IssueLog
+from openpilot.junpilot.ai_transfer import Transfer
 from openpilot.junpilot.collector import Broadcaster, drives_dir
 from openpilot.junpilot.device import OFFICIAL_SETTINGS
 from openpilot.junpilot.setting_sections import categories_payload, section_of
@@ -84,6 +85,8 @@ class App:
     self.broadcaster = Broadcaster()
     self.collector = None  # 장치에서 main()이 설정
     self.issues = IssueLog()  # 이상 상황 모음 (수집기와 같이 씀)
+    self.transfer = Transfer(device)
+    self.issues.on_event = self.transfer.archive.mark
     self.nmirror = None  # 장치에서 main()이 설정 (엔미러 연동)
     self.new_code()
 
@@ -508,6 +511,8 @@ def make_handler(app: App):
       if app.limited(self._token()) and path != "/api/events":
         return self._send(403, {"error": "보조 화면 연결은 실시간 값만 볼 수 있어요."})
       try:
+        if path == "/api/ai-log":
+          return self._send(200, app.transfer.status(self._token()))
         if path == "/api/display_token":
           return self._send(200, {"token": app.display_token()})
         if path == "/api/status":
@@ -643,6 +648,15 @@ def make_handler(app: App):
           return self._send(401, {"error": "기기 연결이 필요해요."})
         if app.limited(self._token()):
           return self._send(403, {"error": "보조 화면 연결은 실시간 값만 볼 수 있어요."})
+        if path == "/api/ai-log":
+          return self._send(200, app.transfer.configure(self._token(), body))
+        if path in ("/api/ai-log/next", "/api/ai-log/ack"):
+          ack = body["key"] if path.endswith("/ack") else None
+          piece = app.transfer.phone(self._token(), ack)
+          if not piece:
+            return self._send(200, {"ok": True})
+          key, data = piece
+          return self._send(200, body=data, ctype="application/octet-stream", headers={"X-Junpilot-Piece": key})
         if path == "/api/pair_code":
           return self._send(200, {"code": app.new_trusted_code(), "minutes": PAIR_WINDOW // 60})
         if path == "/api/gdrive/login":
@@ -787,6 +801,10 @@ def main():
     raise
   threading.Thread(target=httpd.serve_forever, daemon=True).start()  # 웹서버를 먼저 띄운다
   threading.Thread(target=discovery.serve, args=(app, PORT), daemon=True, name="junpilot-discovery").start()
+  try:
+    app.transfer.start()
+  except Exception:
+    _log_error("AI 학습 기록")
   try:
     from openpilot.junpilot.ready import run_watcher
     threading.Thread(target=run_watcher, daemon=True, name="ready").start()
