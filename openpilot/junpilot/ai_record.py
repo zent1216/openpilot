@@ -42,13 +42,14 @@ def pack(seq, main, wide, model, output, sm, msg, height):
                         cs.brakePressed, cs.leftBlinker, cs.rightBlinker, cc.latActive, cc.longActive,
                         sm["controlsState"].curvature, msg.action.desiredCurvature, msg.action.desiredAcceleration,
                         msg.laneLines[1].y[0], msg.laneLines[2].y[0], msg.laneLineProbs[1], msg.laneLineProbs[2],
-                        msg.laneLineStds[1], msg.laneLineStds[2], msg.laneChangeState.raw,
+                        msg.laneLineStds[1], msg.laneLineStds[2], msg.meta.laneChangeState.raw,
                         sm.valid["carState"], sm.valid["carControl"], cs.steeringRateDeg,
                         msg.laneLines[1].y[8], msg.laneLines[2].y[8], height)
   # Capture the actual pulse after edge detection, not the raw desire state.
   return b"".join((header, output["hidden_state"].reshape(512).astype("<f2").tobytes(),
-                   model.npy["desire"].reshape(8).tobytes(), model.npy["traffic_convention"].reshape(2).tobytes(),
-                   model.npy["action_t"].reshape(2).tobytes(), output["action"].reshape(4).astype("<f4", copy=False).tobytes(),
+                   np.asarray(model.npy["desire"], dtype="<f4").reshape(8).tobytes(),
+                   np.asarray(model.npy["traffic_convention"], dtype="<f4").reshape(2).tobytes(),
+                   np.asarray(model.npy["action_t"], dtype="<f4").reshape(2).tobytes(), output["action"].reshape(4).astype("<f4", copy=False).tobytes(),
                    signals, model.jp_checkpoint.ljust(128, b"\0")))
 
 
@@ -82,4 +83,4 @@ class Sender:
                if cc.latActive else cs.steeringAngleDeg)
     self.emit(struct.pack("<Q", stamp) + CONTROL.pack(sm.logMonoTime["deviceMotion"], before, cc.actuators.curvature,
               angle, cc.actuators.steeringAngleDeg if angle_control else math.nan, sm["deviceMotion"].angularVelocityDevice.z,
-              cc.latActive, sm.valid["deviceMotion"], angle_control, 1))
+              cc.latActive, sm.valid["deviceMotion"] and sm["deviceMotion"].angularVelocityDevice.valid, angle_control, 1))

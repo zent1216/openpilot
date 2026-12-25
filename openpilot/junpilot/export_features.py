@@ -4,6 +4,7 @@ Use one route per invocation. Never split a route between training and evaluatio
 """
 import json
 from pathlib import Path
+import re
 
 import numpy as np
 
@@ -44,13 +45,23 @@ def runs(r):
       yield part
 
 
-if __name__ == "__main__":
-  import sys
-  source, target = map(Path, sys.argv[1:])
+def export_route(source, target, group):
+  # train2.py reads f[2:4] for the held-out group and special-cases the string "22".
+  if not re.fullmatch("[A-Z][A-Z0-9]", group):
+    raise ValueError("use one distinct two-character group per route, e.g. A0")
   chunks = [read(p) for p in sorted(source.glob("*.jpa"))]
   if len({(h["route"], h["commit"]) for h, _ in chunks}) != 1:
     raise ValueError("expected one route and build")
   target.mkdir(parents=True, exist_ok=True)
+  if any(target.glob(f"g_{group}_*.npz")):
+    raise ValueError("group already in use")
+  if any(target.glob(f"g_*_{source.name}.npz")):
+    raise ValueError("route already exported")
   for i, frames in enumerate(runs(np.concatenate([r for _, r in chunks]))):
-    with (target / f"g_{source.name}_{i:04d}.npz").open("xb") as f:
+    with (target / f"g_{group}_{i:03d}_{source.name}.npz").open("xb") as f:
       np.savez(f, **arrays(frames))
+
+
+if __name__ == "__main__":
+  import sys
+  export_route(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])

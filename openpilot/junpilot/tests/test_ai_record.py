@@ -24,10 +24,10 @@ def packets(monkeypatch, tmp_path):
   cs = NS(vEgo=12, aEgo=0, steeringAngleDeg=1, steeringTorque=2, steeringPressed=False, gasPressed=False,
           brakePressed=False, leftBlinker=False, rightBlinker=False, steeringRateDeg=0)
   cc = NS(latActive=True, longActive=False, actuators=NS(steeringAngleDeg=4, curvature=.003))
-  msg = NS(timestampEof=100, laneChangeState=NS(raw=0), action=NS(desiredCurvature=.002, desiredAcceleration=0),
+  msg = NS(timestampEof=100, meta=NS(laneChangeState=NS(raw=2)), action=NS(desiredCurvature=.002, desiredAcceleration=0),
            laneLines=[NS(y=[i]*9) for i in range(4)], laneLineProbs=[.9]*4, laneLineStds=[.1]*4)
   sm = SM(carState=cs, carControl=cc, modelV2=msg, controlsState=NS(curvature=0),
-          deviceMotion=NS(angularVelocityDevice=NS(z=.08)), vehicleParameters=NS(roll=0, angleOffsetDeg=1))
+          deviceMotion=NS(angularVelocityDevice=NS(z=.08, valid=True)), vehicleParameters=NS(roll=0, angleOffsetDeg=1))
   cam = NS(frame_id=10, timestamp_eof=100)
   sender.send(1, cam, cam, model, out, sm, msg, True)
   sender.steering(sm, NS(get_steer_from_curvature=lambda k,v,r: -k), cc, .002, True)
@@ -51,6 +51,7 @@ def test_record_roundtrip(tmp_path, monkeypatch):
   assert r["matched"][0] and r["heightEnabled"][0] and r["steeringAfterDeg"][0] == 4
   assert np.isclose(r["steeringBeforeDeg"][0], np.degrees(.002)+1)
   assert np.array_equal(r["feature"][0], np.arange(512))
+  assert r["laneChangeState"][0] == 2
   z = export.arrays(r)
   assert z["X"].shape == (1,16) and z["A"].shape == (1,6) and np.isclose(z["X"][0,7],.08)
   log.ingest(a, 2.)
@@ -61,6 +62,16 @@ def test_record_roundtrip(tmp_path, monkeypatch):
   seq["sequence"] = np.arange(300)
   seq["sequence"][150:] += 1
   assert [len(x) for x in export.runs(seq)] == [150,150]
+  with log.path.open("rb") as f:
+    header = f.readline()
+  for p in log.path.parent.glob("*.jpa"):
+    p.write_bytes(header + seq.tobytes() if p == log.path else header)
+  target = tmp_path / "export"
+  export.export_route(log.path.parent, target, "A0")
+  files = sorted(target.glob("g_*.npz"))
+  assert len(files) == 2 and all(p.name[2:4] == "A0" for p in files)
+  with np.load(files[0]) as z:
+    assert z["F"].shape == (150,512)
 
 
 def test_no_files_when_disabled(tmp_path, monkeypatch):
