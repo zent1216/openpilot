@@ -1,7 +1,6 @@
 """Transfer immutable 4 MiB pieces offroad. Only the selected phone may claim them."""
 import hashlib
 import json
-from pathlib import Path
 import threading
 import time
 
@@ -41,12 +40,14 @@ def files(dev, folder):
     wanted.update(range(max(0, n - 1), n + 2))
     yield p.name, p
   for n in sorted(wanted):
-    if n not in dirs:
-      continue
-    if any(dirs[n].glob("*.lock")):
+    if n in dirs and any(dirs[n].glob("*.lock")):
       raise RuntimeError("원본 기록 종료 대기")
     for filename in ROAD:
-      p = dirs[n] / filename
+      p = folder / "road" / f"{n:05d}_{filename}"
+      if (not p.exists() or p.parent.is_symlink()) and n in dirs:
+        p = dirs[n] / filename
+      if p.parent.is_symlink():
+        continue
       if p.is_file() and not p.is_symlink() and p.stat().st_size:
         yield f"{n:05d}_{filename}", p
 
@@ -64,6 +65,8 @@ def plan(dev, folder):
     manifest["parts"][name] = {"size": size, "parts": parts}
     present.add(name)
   for event in folder.glob("*.event"):
+    if event.is_symlink():
+      continue
     if event.is_symlink():
       continue
     seg = json.loads(event.read_text(encoding="utf8"))["segment"]
@@ -113,6 +116,7 @@ class Transfer:
     cfg = store.load(CONFIG, {})
     return {**settings(), "mine": cfg.get("owner") == owner(token), "phone": cfg.get("phone", ""),
             "recording": self.archive.state, "frames": self.archive.frames, "gaps": self.archive.gaps,
+            "video": self.archive.video_status,
             "onroad": self.dev.is_onroad(), "message": self.message, "sent": self.sent}
 
   def configure(self, token, body):
@@ -165,6 +169,13 @@ class Transfer:
     _, ledger, name = self.pending
     with ledger.open("a") as f:
       f.write(name + "\n")
+    if name == "complete.json":
+      # Release only archive links, never logger originals, after all chunks are acknowledged.
+      pins = ledger.parent / "road"
+      if pins.is_dir() and not pins.is_symlink():
+        for p in pins.iterdir():
+          if p.name.partition("_")[0].isdigit() and p.name.partition("_")[2] in ROAD:
+            p.unlink(missing_ok=True)
     self.sent += 1
     self.pending = None
     self.message = "휴대폰 저장 확인" if settings()["mode"] == "phone" else "Drive 저장 확인"

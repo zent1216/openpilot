@@ -14,6 +14,7 @@ from openpilot.junpilot import store
 from openpilot.junpilot.ai_record import CONTROL, MISSING, MODEL_SIZE, RECORD, SCHEMA, PREFIX, endpoint
 
 LIMIT = 1024**3
+VIDEO_LIMIT = 4 * 1024**3
 RESERVE = 3 * 1024**3
 ROUTE = re.compile(r"[a-zA-Z0-9_-]{1,100}")
 EVENTS = {"mark", "steer_loose", "line_cross", "steer_shake", "hard_brake", "op_off"}
@@ -49,15 +50,59 @@ def segments(dev, route):
 
 
 def prune(base, active):
-  files = sorted((p for p in base.glob("*/*") if p.is_file()), key=lambda p: p.stat().st_mtime)
+  files = sorted((p for p in base.glob("*/*.jpa") if p.is_file()), key=lambda p: p.stat().st_mtime)
   size = sum(p.stat().st_size for p in files)
   for p in files:
     if size <= LIMIT - 2 * 1024**2:
       break
-    if p.parent.name != active and p.suffix in (".jpa", ".event", ".sent"):
+    if p.parent.name != active:
       size -= p.stat().st_size
       p.unlink()
   return size < LIMIT and shutil.disk_usage(base).free > RESERVE
+
+
+def preserve(dev, folder):
+  """Pin the logger's own inode, including the remainder of a segment still being written."""
+  if not folder.is_dir() or folder.is_symlink() or not ROUTE.fullmatch(folder.name):
+    return
+  wanted = set()
+  for p in folder.glob("*.event"):
+    if not p.is_symlink():
+      n = int(p.name.split("-")[0])
+      wanted.update(range(max(0, n - 1), n + 2))
+  if not wanted:
+    return
+  dirs = segments(dev, folder.name)
+  dest = folder / "road"
+  dest.mkdir(mode=0o700, exist_ok=True)
+  if dest.is_symlink():
+    raise ValueError("보존 경로 오류")
+  used = sum(p.stat().st_size for p in root().glob("*/road/*") if p.is_file())
+  for n in sorted(wanted & dirs.keys()):
+    for name in ROAD:
+      src, target = dirs[n] / name, dest / f"{n:05d}_{name}"
+      if target.exists() or not src.is_file() or src.is_symlink():
+        continue
+      size = src.stat().st_size
+      if used + size > VIDEO_LIMIT or shutil.disk_usage(dest).free < RESERVE + size:
+        raise OSError("영상 보존 공간 부족")
+      try:
+        os.link(src, target)
+      except FileExistsError:
+        continue
+      except OSError:
+        # Some devices place the logger on another volume. Copy only closed files offroad.
+        if dev.is_onroad() or any(dirs[n].glob("*.lock")):
+          continue
+        tmp = target.with_suffix(".partial")
+        try:
+          shutil.copyfile(src, tmp)
+          if tmp.stat().st_size != size:
+            raise OSError("원본 크기 변경")
+          tmp.replace(target)
+        finally:
+          tmp.unlink(missing_ok=True)
+      used += size
 
 
 class Archive:
@@ -73,6 +118,8 @@ class Archive:
     self.writing = False
     self.models = {}
     self.controls = {}
+    self.event_route = ""
+    self.video_status = "이상 구간 대기"
 
   def ingest(self, data, now):
     # Join by camera EOF, independent of delivery order. Do not substitute a nearby frame.
@@ -95,7 +142,7 @@ class Archive:
       return
     try:
       route = current(self.dev)
-      if not route or settings()["mode"] == "off":
+      if not route or not settings()["record"]:
         return
       dirs = segments(self.dev, route)
       if not dirs:
@@ -107,9 +154,26 @@ class Archive:
       name = dest / f"{seg:05d}-{kind}.event"
       if not name.exists():
         obj = {"segment": seg, "kind": kind, "mono_ns": time.monotonic_ns(), "time": time.time()}
-        name.write_text(json.dumps(obj), encoding="utf8")
+        with name.open("x", encoding="utf8") as f:
+          json.dump(obj, f)
+      self.event_route = route
+      self.video_status = f"{seg}번 구간 전후 보존 중"
     except Exception:
-      self.state = "이상 구간 기록 실패"
+      self.video_status = "이상 구간 기록 실패"
+
+  def pin_events(self):
+    while True:
+      try:
+        route = self.event_route
+        if route:
+          folder = root() / route
+          preserve(self.dev, folder)
+          if not self.dev.is_onroad() and route == self.event_route:
+            self.event_route = ""
+            self.video_status = "보존 처리 종료"
+      except Exception:
+        self.video_status = "저장 공간 또는 원본 확인 필요"
+      time.sleep(3)
 
   def receive(self, data, now):
     if len(data) != RECORD.itemsize:
@@ -179,4 +243,5 @@ class Archive:
           self.writing = False
 
   def start(self):
+    threading.Thread(target=self.pin_events, daemon=True, name="event-preserve").start()
     threading.Thread(target=self.listen, daemon=True, name="ai-record").start()
