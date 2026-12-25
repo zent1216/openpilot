@@ -354,3 +354,21 @@ def test_lane_change_discards_previous_lane_until_reacquired():
     for _ in range(100):
       ll.update(DT, 15., True, True, 0., *lines(0.), .9, .9, False, False, False)
     assert ll.k_out > 0.
+
+
+def test_low_speed_model_wiggle_is_not_a_curve():
+  """저속 직진에서 모델 곡률이 잔잔히 흔들릴 때(반경 250m쯤)는 배운 치우침을 유지하고, 같은 곡률도 빠르면 커브로 보고 푼다."""
+  for v, hold in ((8., True), (15., False)):
+    ll = LaneLearn()
+    for _ in range(6000):
+      ll.update(DT, v, True, True, 0., *lines(-.25), .9, .9, False, False, False)
+    k = 0.
+    for i in range(400):
+      k = ll.update(DT, v, True, True, .004 * np.sin(i * .06), *lines(-.25), .1, .1, False, False, False)
+    assert (k > 1e-5) if hold else abs(k) < 1e-6
+  ll = LaneLearn()   # 느려도 진짜로 굽은 곳에서는 푼다
+  for _ in range(6000):
+    ll.update(DT, 8., True, True, 0., *lines(-.25), .9, .9, False, False, False)
+  for _ in range(400):
+    k = ll.update(DT, 8., True, True, .012, *lines(-.25), .1, .1, False, False, False)
+  assert abs(k) < 1e-6

@@ -73,6 +73,8 @@ ONE_LINE_ERR = 0.35       # m. 한 줄로 잰 오차는 이만큼까지만 믿�
 ONE_LINE_FADE = 0.5       # 처음엔 두 줄과 같게, 끝날 때는 이 비율까지 줄여 씀
 NO_LINE_MAX_T = 8.0       # 두 줄 다 안 보일 때 배운 값을 유지하는 시간 (직진만)
 NO_LINE_A = 0.15          # m/s². 차선 없이 유지하는 보정 상한 (안 보이는 채로 세게 밀지 않게)
+NO_LINE_ACC = 0.45         # m/s². 저속은 모델 곡률이 잔잔하게 흔들려도 0.002를 쉽게 넘음 → 도는 세기(v²·곡률)로도 봐서 직진을 커브로 착각하지 않게
+NO_LINE_CURV_MAX = 0.008  # 1/m. 아무리 느려도 이보다 굽으면 커브
 NO_LINE_CURV = 0.002      # 1/m. 이보다 굽은 곳에서는 차선 없이 유지하지 않음
 
 VERSION = 5  # 12/15 부호 수정(2), 12/16 칸 섞기(3), 12/25(4·5): 1.0 이전 값 버림, 저속에서 학습값이 끝까지 쌓이던 것 수정
@@ -312,7 +314,8 @@ class LaneLearn:
     one_err = None if lines_ok else self._one_line(left_x, left_y, right_x, right_y, left_p, right_p, v, path_curv)
     # 평균 곡률이 직진에 머무는 진입 구간도 포함한다. 신뢰할 수 있는 두 줄이
     # 다시 들어오기 전에는 커브가 끝나도 이전 차로의 직진 보정을 되살리지 않는다.
-    curve = max(abs(model_curv), abs(curv_sel)) >= NO_LINE_CURV
+    no_line_curv = min(max(NO_LINE_CURV, NO_LINE_ACC / max(v, 1.0) ** 2), NO_LINE_CURV_MAX)
+    curve = not math.isfinite(model_curv) or max(abs(model_curv), abs(curv_sel)) >= no_line_curv
     release = (blinker or lane_change or not probs_ok or (pair and not geometry_ok)
                or (not lines_ok and one_err is None and curve))
     if release:
@@ -368,7 +371,7 @@ class LaneLearn:
       self.err_f = e if self.err_f is None else self.err_f + min(dt / TAU, 1.0) * (e - self.err_f)
       trust = 1.0 - (1.0 - ONE_LINE_FADE) * self.one_t / ONE_LINE_MAX_T
       self._toward(min(max(self._mix(weights) + KP * trust * self.err_f, -A_MAX), A_MAX), dt)
-    elif (v >= MIN_V and not blinker and not lane_change and self.one_t <= NO_LINE_MAX_T and abs(curv_sel) < NO_LINE_CURV
+    elif (v >= MIN_V and not blinker and not lane_change and self.one_t <= NO_LINE_MAX_T and not curve
           and max(left_p, right_p) < MIN_PROB):
       # 두 줄 다 안 보임(직진): 위치를 모르니 지금 벗어난 몫은 빼고, 배운 치우침만 유지
       self.err_f = None
