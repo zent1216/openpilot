@@ -5,6 +5,7 @@ import threading
 import time
 
 from openpilot.junpilot import gdrive, net_watch, store
+from openpilot.junpilot.live_transfer import phone_live
 from openpilot.junpilot.ai_archive import CONFIG, ROAD, ROUTE, Archive, root, segments, settings
 
 CHUNK = 4 * 1024 * 1024
@@ -111,10 +112,12 @@ class Transfer:
     self.off_since = None
     self.sent = 0
     self.parents = {}
+    self.live_pending = None
+    self.healthy = lambda: False
 
   def status(self, token):
     cfg = store.load(CONFIG, {})
-    return {**settings(), "mine": cfg.get("owner") == owner(token), "phone": cfg.get("phone", ""),
+    return {**settings(), "live": cfg.get("live", False), "protocol": 2, "mine": cfg.get("owner") == owner(token), "phone": cfg.get("phone", ""),
             "recording": self.archive.state, "frames": self.archive.frames, "gaps": self.archive.gaps,
             "video": self.archive.video_status,
             "onroad": self.dev.is_onroad(), "message": self.message, "sent": self.sent}
@@ -130,8 +133,10 @@ class Transfer:
       raise ValueError("관리 페이지에서 Google Drive를 먼저 연결해 주세요.")
     with self.lock:
       self.pending = None
+      self.live_pending = None
       self.parents.clear()
       store.save(CONFIG, {"mode": mode, "record": body.get("record", True) is True, "ssid": ssid,
+                          "live": mode == "phone" and body.get("protocol") == 2,
                           "owner": owner(token) if mode == "phone" else "",
                           "phone": str(body.get("phone", ""))[:60] if mode == "phone" else ""})
       self.message = "전송 대기" if mode != "off" else "자동 전송 꺼짐"
@@ -145,11 +150,15 @@ class Transfer:
       self.off_since = time.monotonic()
     return time.monotonic() - self.off_since >= 30
 
-  def next_piece(self):
+  def next_piece(self, legacy_only=False):
     for folder in sorted(root().iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
       if not folder.is_dir() or folder.is_symlink() or not ROUTE.fullmatch(folder.name):
         continue
       ledger = folder / "received.sent"
+      if legacy_only and not ledger.exists():
+        continue
+      if (folder / "phone.complete").exists() or any(folder.glob("phone-*.sent")):
+        continue
       done = set(ledger.read_text().splitlines()) if ledger.exists() else set()
       if "complete.json" in done:
         continue
@@ -180,11 +189,19 @@ class Transfer:
     self.pending = None
     self.message = "휴대폰 저장 확인" if settings()["mode"] == "phone" else "Drive 저장 확인"
 
-  def phone(self, token, ack=None):
+  def phone(self, token, ack=None, protocol=1):
     with self.lock:
       cfg = store.load(CONFIG, {})
       if cfg.get("mode") != "phone" or cfg.get("owner") != owner(token):
         raise PermissionError("지정된 휴대폰만 받을 수 있어요.")
+      if cfg.get("live") and protocol == 2:
+        if ack is not None and self.pending and self.pending[0] == ack:
+          self.finish(ack)
+          return
+        piece = phone_live(self, owner(token), ack)
+        if ack is not None or piece or self.dev.is_onroad() or self.archive.writing:
+          return piece
+        return self.next_piece(legacy_only=True)
       if not self.ready():
         return None
       if ack is not None:

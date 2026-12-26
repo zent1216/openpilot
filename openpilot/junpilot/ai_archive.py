@@ -56,6 +56,8 @@ def prune(base, active):
     if size <= LIMIT - 2 * 1024**2:
       break
     if p.parent.name != active:
+      if not (p.parent / "phone.complete").exists() and any(p.parent.glob("phone-*.sent")):
+        continue
       size -= p.stat().st_size
       p.unlink()
   return size < LIMIT and shutil.disk_usage(base).free > RESERVE
@@ -63,6 +65,8 @@ def prune(base, active):
 
 def preserve(dev, folder):
   """Pin the logger's own inode, including the remainder of a segment still being written."""
+  if (folder / "phone.complete").exists():
+    return
   if not folder.is_dir() or folder.is_symlink() or not ROUTE.fullmatch(folder.name):
     return
   wanted = set()

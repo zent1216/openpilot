@@ -86,6 +86,7 @@ class App:
     self.collector = None  # 장치에서 main()이 설정
     self.issues = IssueLog()  # 이상 상황 모음 (수집기와 같이 씀)
     self.transfer = Transfer(device)
+    self.transfer.healthy = lambda: time.monotonic() < getattr(self.collector, "transfer_until", 0)
     self.issues.on_event = self.transfer.archive.mark
     self.nmirror = None  # 장치에서 main()이 설정 (엔미러 연동)
     self.new_code()
@@ -652,11 +653,12 @@ def make_handler(app: App):
           return self._send(200, app.transfer.configure(self._token(), body))
         if path in ("/api/ai-log/next", "/api/ai-log/ack"):
           ack = body["key"] if path.endswith("/ack") else None
-          piece = app.transfer.phone(self._token(), ack)
+          piece = app.transfer.phone(self._token(), ack, body.get("protocol", 1))
+          headers = {"X-Junpilot-Onroad": "1" if app.dev.is_onroad() else "0"}
           if not piece:
-            return self._send(200, {"ok": True})
+            return self._send(200, {"ok": True}, headers=headers)
           key, data = piece
-          return self._send(200, body=data, ctype="application/octet-stream", headers={"X-Junpilot-Piece": key})
+          return self._send(200, body=data, ctype="application/octet-stream", headers={**headers, "X-Junpilot-Piece": key})
         if path == "/api/pair_code":
           return self._send(200, {"code": app.new_trusted_code(), "minutes": PAIR_WINDOW // 60})
         if path == "/api/gdrive/login":

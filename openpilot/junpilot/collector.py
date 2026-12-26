@@ -141,6 +141,14 @@ def parked_recently(max_age: float = 2.0) -> bool:
     return False
 
 
+def live_transfer_healthy(sm):
+  try:
+    return (sm.alive['deviceState'] and sm.alive['modelV2'] and sm.valid['modelV2']
+            and int(sm['deviceState'].thermalStatus.raw) < 2 and sm['modelV2'].frameDropPerc < 2.0)
+  except (AttributeError, KeyError, TypeError, ValueError):
+    return False
+
+
 class Collector:
   def __init__(self, broadcaster: Broadcaster, issue_log=None):
     self.bc = broadcaster
@@ -183,6 +191,8 @@ class Collector:
                                  "percent": cal.calPerc, "received_at": now}
       if not sm.seen['deviceState']:
         continue
+      # Keep telemetry out of the HTTP worker. A stale sample disables live transfer.
+      self.transfer_until = now + 0.5 if live_transfer_healthy(sm) else 0
       # P단 정차 판단은 다른 처리와 분리 (아래에서 오류가 나도 설정 잠금 판단은 계속 돌아야 함)
       try:
         if sm.seen['carState'] and sm.alive['carState']:
