@@ -36,7 +36,7 @@ SECTION_OF: dict[str, str] = {
   # 준파일럿 설정
   "cruise_auto": "롱컨", "ready_only": "기본",
   "follow_gap": "크루즈", "auto_gap": "크루즈", "cruise_learn": "학습",
-  "long_accel": "롱컨", "long_decel": "롱컨", "jp_slow_extra": "롱컨", "lead_slowdown": "롱컨", "cutin_slowdown": "롱컨",
+  "long_accel": "롱컨", "long_decel": "롱컨", "jp_slow_extra": "롱컨", "lead_slowdown": "롱컨", "cutin_slowdown": "롱컨", "stop_finish": "롱컨",
   "lane_change_mode": "조향", "curve_slowdown": "조향", "turn_yield_kph": "조향", "close_lead_center": "조향",
   "navi_slowdown": "내비", "nmirror": "내비", "navi_margin": "내비",
   "op_dm_alerts": "감시",

@@ -70,6 +70,8 @@ JUNPILOT_SETTINGS = {
   "lead_slowdown": {"type": "choice", "default": 2, "choices": ["끔", "1.0초", "1.2초", "1.5초"],
                     "label": "앞차에 붙으면 미리 감속", "ready": True},
   "cutin_slowdown": {"type": "bool", "default": True, "label": "옆 차 끼어들기 감속", "ready": True},
+  # 넥스트 전용 (12/27): 앞차 없이 빨간불·정지선에 설 때 모델이 끝에 감속을 풀고 기어가는 것 보완 (junpilot/stop_finish.py)
+  "stop_finish": {"type": "bool", "default": True, "label": "롱컨: 정지선 앞에서 끝까지 서기", "ready": True},
   "cruise_learn": {"type": "bool", "default": True, "label": "커브·단속 자가 학습 (크루즈 중 손댄 것 기억)", "ready": True},
   "curve_learn": {"type": "bool", "default": True, "label": "커브 자가 학습", "ready": True},
   "close_lead_center": {"type": "bool", "default": True, "label": "앞차에 붙었을 때 차로 중앙 유지", "ready": True},

@@ -17,6 +17,8 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.junpilot import long_safety
 from openpilot.junpilot.cutin_near import NearCutIn
+from openpilot.junpilot.stop_finish import StopFinish
+from openpilot.junpilot.traffic import planned_stop
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -39,6 +41,8 @@ class LongitudinalPlanner:
     self.jp_decel_frame = 0
     self.jp_near_cutin = NearCutIn()
     self.jp_cutin_on = True
+    self.jp_stop = StopFinish()
+    self.jp_stop_on = True
     self.CP = CP
     self.mpc = LongitudinalMpc(dt=dt)
     self.fcw = False
@@ -112,6 +116,7 @@ class LongitudinalPlanner:
         from openpilot.junpilot import store
         self.jp_decel = int(store.get_settings().get("long_decel", 0))
         self.jp_cutin_on = bool(store.get_settings().get("cutin_slowdown", True))
+        self.jp_stop_on = bool(store.get_settings().get("stop_finish", True))
       except Exception:
         self.jp_decel = 1
       try:
@@ -175,6 +180,15 @@ class LongitudinalPlanner:
                                       self.jp_cutin_on and not reset_state)
       if cap is not None:
         output_a_target = min(output_a_target, cap)
+    # 앞차 없이 정지선에 설 때 끝까지 줄여 기어가지 않게 (12/27 01:49). 더 줄이는 쪽으로만
+    if self.CP.openpilotLongitudinalControl:
+      try:
+        lead, md = sm['radarState'].leadOne, sm['modelV2']
+        output_a_target = self.jp_stop.update(self.dt, v_ego, float(output_a_target), float(md.action.desiredAcceleration),
+                                              planned_stop(list(md.velocity.x), list(md.position.x)), bool(lead.present),
+                                              float(lead.dRel), self.jp_stop_on and not reset_state)
+      except Exception:  # 보조 기능이라 입력이 이상하면 원래 목표를 그대로 씀
+        self.jp_stop.reset()
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 
