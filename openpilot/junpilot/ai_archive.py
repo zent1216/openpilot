@@ -49,6 +49,31 @@ def segments(dev, route):
           and p.is_dir() and not p.is_symlink()}
 
 
+STALE = 60.  # 초
+_locks: dict = {}
+
+
+def recording(dev, d):
+  """이 구간을 아직 쓰는 중인지. 달리는 주행의 잠금은 항상 믿는다.
+
+  전원이 갑자기 끊기면 잠금 파일이 남는데, 지워 주던 순정 업로더가 준파일럿에서는 꺼져 있다.
+  그래서 지난 주행은 60초 동안 폴더가 그대로면 끝난 것으로 본다. 벽시계는 부팅 뒤 튀므로 쓰지 않는다.
+  """
+  if not any(d.glob("*.lock")):
+    _locks.pop(str(d), None)
+    return False
+  if d.name.rsplit("--", 1)[0] == current(dev):
+    _locks.pop(str(d), None)
+    return True
+  sig = tuple(sorted((p.name, (s := p.stat()).st_size, s.st_mtime_ns) for p in d.iterdir()))
+  now = time.monotonic()
+  seen = _locks.get(str(d))
+  if seen is None or seen[0] != sig:
+    _locks[str(d)] = (sig, now)
+    return True
+  return now - seen[1] < STALE
+
+
 def prune(base, active):
   files = sorted((p for p in base.glob("*/*.jpa") if p.is_file()), key=lambda p: p.stat().st_mtime)
   size = sum(p.stat().st_size for p in files)
@@ -96,7 +121,7 @@ def preserve(dev, folder):
         continue
       except OSError:
         # Some devices place the logger on another volume. Copy only closed files offroad.
-        if dev.is_onroad() or any(dirs[n].glob("*.lock")):
+        if dev.is_onroad() or recording(dev, dirs[n]):
           continue
         tmp = target.with_suffix(".partial")
         try:

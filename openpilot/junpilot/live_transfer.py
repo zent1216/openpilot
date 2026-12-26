@@ -5,7 +5,7 @@ import os
 import threading
 import time
 
-from openpilot.junpilot.ai_archive import ROAD, ROUTE, current, root, segments
+from openpilot.junpilot.ai_archive import ROAD, ROUTE, current, recording, root, segments
 
 BLOCK = 4 * 1024**2
 LOG_BLOCK = 256 * 1024
@@ -34,7 +34,7 @@ def candidates(dev, folder, active, writer):
     yield p.name, p, False
   for n in sorted(wanted):
     d = dirs.get(n)
-    growing = (active and n == max(dirs, default=-1)) or bool(d and any(d.glob("*.lock")))
+    growing = (active and n == max(dirs, default=-1)) or bool(d and recording(dev, d))
     for filename in ROAD:
       name = f"{n:05d}_{filename}"
       path = folder / "road" / name

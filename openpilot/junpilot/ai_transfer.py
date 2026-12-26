@@ -6,7 +6,7 @@ import time
 
 from openpilot.junpilot import gdrive, net_watch, store
 from openpilot.junpilot.live_transfer import phone_live
-from openpilot.junpilot.ai_archive import CONFIG, ROAD, ROUTE, Archive, root, segments, settings
+from openpilot.junpilot.ai_archive import CONFIG, ROAD, ROUTE, Archive, recording, root, segments, settings
 
 CHUNK = 4 * 1024 * 1024
 
@@ -41,7 +41,7 @@ def files(dev, folder):
     wanted.update(range(max(0, n - 1), n + 2))
     yield p.name, p
   for n in sorted(wanted):
-    if n in dirs and any(dirs[n].glob("*.lock")):
+    if n in dirs and recording(dev, dirs[n]):
       raise RuntimeError("원본 기록 종료 대기")
     for filename in ROAD:
       p = folder / "road" / f"{n:05d}_{filename}"

@@ -18,9 +18,8 @@ def read(path):
     if h["version"] != 2 or dtype != RECORD:
       raise ValueError("unexpected recording schema")
     data = f.read()
-  if len(data) % RECORD.itemsize:
-    raise ValueError("incomplete frame")
-  return h, np.frombuffer(data, dtype=RECORD)
+  # 전원이 끊기면 마지막 프레임이 잘릴 수 있다. 그 한 프레임만 버린다.
+  return h, np.frombuffer(data, dtype=RECORD, count=len(data) // RECORD.itemsize)
 
 
 def arrays(r):
