@@ -392,6 +392,33 @@ def _private(addr: str) -> bool:
   return ip.is_private or ip.is_loopback
 
 
+PIECE_STALL = 10.  # 초. 휴대폰이 이만큼 한 덩어리도 못 받으면 끊긴 것으로 보고 자리를 비운다
+
+
+def send_piece(conn, write, data, rate=None):
+  """조각 하나를 보낸다. 못 끝냈으면 False (확인받지 못한 조각이라 다음에 다시 보낸다).
+
+  시간 제한이 없으면 Wi-Fi가 갑자기 끊겼을 때 옛 연결이 몇 분씩 자리를 잡고, 다시 붙은 휴대폰은 계속 '전송 중'으로 거절된다.
+  제한은 64 KiB 덩어리마다 새로 재므로 느린 연결은 끊지 않는다.
+  """
+  old = conn.gettimeout()
+  conn.settimeout(PIECE_STALL)
+  try:
+    if rate is not None:
+      return send_video(write, data, rate)
+    view = memoryview(data)
+    for offset in range(0, len(view), 64 * 1024):
+      write(view[offset:offset + 64 * 1024])
+    return True
+  except OSError:
+    return False
+  finally:
+    try:
+      conn.settimeout(old)
+    except OSError:
+      pass
+
+
 def send_video(write, data, rate, clock=time.monotonic, sleep=time.sleep):
   """Pace only the HTTP worker. An interrupted piece stays unacknowledged."""
   view = memoryview(data)
@@ -430,7 +457,7 @@ def make_handler(app: App):
           return v
       return None
 
-    def _send(self, code: int, obj=None, body: bytes | None = None, ctype="application/json; charset=utf-8", headers=None, video=False):
+    def _send(self, code: int, obj=None, body: bytes | None = None, ctype="application/json; charset=utf-8", headers=None, piece=False, video=False):
       if body is None:
         body = json.dumps(obj, ensure_ascii=False).encode()
       self.send_response(code)
@@ -440,10 +467,10 @@ def make_handler(app: App):
       for k, v in (headers or {}).items():
         self.send_header(k, v)
       self.end_headers()
-      if video:
+      if piece:
         def rate():
           return getattr(app.collector, "video_rate", 2 * 1024**2) if app.transfer.healthy() else 0
-        if not send_video(self.wfile.write, body, rate):
+        if not send_piece(self.connection, self.wfile.write, body, rate if video else None):
           self.close_connection = True
       else:
         self.wfile.write(body)
@@ -691,7 +718,7 @@ def make_handler(app: App):
               return self._send(200, {"ok": True}, headers=headers)
             key, data = piece
             return self._send(200, body=data, ctype="application/octet-stream",
-                              headers={**headers, "X-Junpilot-Piece": key}, video=driving and ".hevc.jp" in key)
+                              headers={**headers, "X-Junpilot-Piece": key}, piece=True, video=driving and ".hevc.jp" in key)
           finally:
             if ack is None:
               app.piece_lock.release()
