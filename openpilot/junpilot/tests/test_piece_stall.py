@@ -2,6 +2,7 @@
 import json
 import os
 import socket
+import threading
 import time
 from urllib.parse import urlparse
 
@@ -53,19 +54,82 @@ def test_stalled_phone_frees_the_slot(env, monkeypatch, driving):
   assert r.content == data[:len(r.content)] and len(r.content) == 4 * 1024**2
 
 
-def test_slow_but_moving_link_is_not_cut(monkeypatch):
-  monkeypatch.setattr(server, "PIECE_STALL", 0.3)
+@pytest.mark.parametrize("video", [True, False])
+def test_slow_but_moving_link_is_not_cut(monkeypatch, video):
+  # Even a single 64 KiB write takes longer than the idle timeout.
+  monkeypatch.setattr(server, "PIECE_STALL", 0.6)
+  data = os.urandom(2 * 65536 + 7)
   a, b = socket.socketpair()
-  got = bytearray()
+  with a, b:
+    a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+    b.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    got = bytearray()
 
-  def write(chunk):
-    a.sendall(chunk)
-    time.sleep(0.1)          # 전체는 제한 시간을 넘지만 덩어리는 계속 나감
-    while len(got) < total[0] + len(chunk):
-      got.extend(b.recv(65536))
-    total[0] = len(got)
-  total = [0]
-  data = os.urandom(6 * 65536 + 7)
-  assert server.send_piece(a, write, data) and got == data and a.gettimeout() is None
-  a.close()
-  b.close()
+    def receive():
+      while chunk := b.recv(1024):
+        got.extend(chunk)
+        time.sleep(0.02)
+
+    reader = threading.Thread(target=receive, daemon=True)
+    reader.start()
+    ok = server.send_piece(a, data, (lambda: 524288) if video else None)
+    a.shutdown(socket.SHUT_WR)
+    reader.join(6)
+    assert ok and got == data and a.gettimeout() is None
+
+
+@pytest.mark.parametrize("stop", ["timeout", "closed", "paused"])
+def test_partial_send_stops_and_restores_timeout(stop, monkeypatch):
+  monkeypatch.setattr(server, "PIECE_STALL", 0.05)
+  class Link:
+    timeout = 23
+    sent = 0
+
+    def gettimeout(self):
+      return self.timeout
+
+    def settimeout(self, value):
+      self.timeout = value
+
+    def send(self, view):
+      assert self.timeout == server.PIECE_STALL
+      if self.sent:
+        assert stop != "paused"
+        if stop == "timeout":
+          time.sleep(self.timeout)
+          raise socket.timeout()
+        return 0
+      self.sent = 37
+      return self.sent
+
+  link = Link()
+  def rate():
+    return 0 if stop == "paused" and link.sent else 2097152
+  assert not server.send_piece(link, b"x" * 100, rate)
+  assert link.sent == 37 and link.timeout == 23
+
+
+def test_queue_draining_while_socket_not_writable(monkeypatch):
+  # No new send succeeds for 15 seconds. The queue shrinks through second 15,
+  # then stalls. Only those final 10 seconds count towards disconnection.
+  class Link:
+    now = 0
+    timeout = None
+
+    def gettimeout(self):
+      return self.timeout
+
+    def settimeout(self, value):
+      self.timeout = value
+
+    def send(self, view):
+      self.now += self.timeout
+      assert self.now <= 26
+      raise TimeoutError
+
+  link = Link()
+  from types import SimpleNamespace
+  monkeypatch.setattr(server, "time", SimpleNamespace(monotonic=lambda: link.now))
+  monkeypatch.setattr(server, "_pending_bytes", lambda s: 100 - min(15, int(s.now)))
+  assert not server.send_piece(link, b"x")
+  assert link.now == 25 and link.timeout is None

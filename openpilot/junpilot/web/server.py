@@ -12,6 +12,7 @@ import os
 import zipfile
 import queue
 import secrets
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -392,17 +393,51 @@ def _private(addr: str) -> bool:
   return ip.is_private or ip.is_loopback
 
 
-PIECE_STALL = 10.  # 초. 휴대폰이 이만큼 한 덩어리도 못 받으면 끊긴 것으로 보고 자리를 비운다
+PIECE_STALL = 10.  # 초. 소켓에 더 쓸 수 없는 시간이 이만큼 이어지면 전송 자리를 비운다.
 
 
-def send_piece(conn, write, data, rate=None):
-  """조각 하나를 보낸다. 못 끝냈으면 False (확인받지 못한 조각이라 다음에 다시 보낸다).
+def _pending_bytes(conn):
+  """Linux TCP bytes still queued or awaiting acknowledgement."""
+  if sys.platform == "linux":
+    import fcntl
+    import termios
+    try:
+      return int.from_bytes(fcntl.ioctl(conn, termios.TIOCOUTQ, bytes(4)), sys.byteorder)
+    except (AttributeError, OSError, ValueError):
+      pass
+  return None
 
-  시간 제한이 없으면 Wi-Fi가 갑자기 끊겼을 때 옛 연결이 몇 분씩 자리를 잡고, 다시 붙은 휴대폰은 계속 '전송 중'으로 거절된다.
-  제한은 64 KiB 덩어리마다 새로 재므로 느린 연결은 끊지 않는다.
-  """
+
+def send_piece(conn, data, rate=None):
+  """Send one unbuffered HTTP body. Only the phone's ACK confirms receipt."""
+  def write(view):
+    # sendall applies one deadline to the entire buffer. Each successful
+    # partial send instead gives the remaining bytes a fresh idle timeout.
+    last_progress = time.monotonic()
+    pending = None
+    while view:
+      if rate is not None and not rate():
+        raise InterruptedError("live transfer paused")
+      try:
+        sent = conn.send(view)
+      except TimeoutError:
+        # A full socket may remain non-writable while the peer is draining it.
+        queued = _pending_bytes(conn)
+        now = time.monotonic()
+        if pending is not None and queued is not None and queued < pending:
+          last_progress = now
+        pending = queued
+        if now - last_progress >= PIECE_STALL:
+          raise
+        continue
+      if not sent:
+        raise ConnectionError("socket closed")
+      view = view[sent:]
+      last_progress = time.monotonic()
+      pending = None
+
   old = conn.gettimeout()
-  conn.settimeout(PIECE_STALL)
+  conn.settimeout(min(0.25, PIECE_STALL))
   try:
     if rate is not None:
       return send_video(write, data, rate)
@@ -470,7 +505,7 @@ def make_handler(app: App):
       if piece:
         def rate():
           return getattr(app.collector, "video_rate", 2 * 1024**2) if app.transfer.healthy() else 0
-        if not send_piece(self.connection, self.wfile.write, body, rate if video else None):
+        if not send_piece(self.connection, body, rate if video else None):
           self.close_connection = True
       else:
         self.wfile.write(body)
