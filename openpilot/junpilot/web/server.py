@@ -86,6 +86,7 @@ class App:
     self.collector = None  # 장치에서 main()이 설정
     self.issues = IssueLog()  # 이상 상황 모음 (수집기와 같이 씀)
     self.transfer = Transfer(device)
+    self.piece_lock = threading.Lock()
     self.transfer.healthy = lambda: time.monotonic() < getattr(self.collector, "transfer_until", 0)
     self.issues.on_event = self.transfer.archive.mark
     self.nmirror = None  # 장치에서 main()이 설정 (엔미러 연동)
@@ -391,6 +392,27 @@ def _private(addr: str) -> bool:
   return ip.is_private or ip.is_loopback
 
 
+def send_video(write, data, rate, clock=time.monotonic, sleep=time.sleep):
+  """Pace only the HTTP worker. An interrupted piece stays unacknowledged."""
+  view = memoryview(data)
+  for offset in range(0, len(view), 64 * 1024):
+    chunk = view[offset:offset + 64 * 1024]
+    limit = rate()
+    if not limit:
+      return False
+    start = clock()
+    sleep(len(chunk) / limit)
+    current = rate()
+    if not current:
+      return False
+    if current < limit:
+      sleep(max(0, len(chunk) / current - (clock() - start)))
+      if not rate():
+        return False
+    write(chunk)
+  return True
+
+
 def make_handler(app: App):
   class Handler(BaseHTTPRequestHandler):
     server_version = "junpilot"
@@ -408,7 +430,7 @@ def make_handler(app: App):
           return v
       return None
 
-    def _send(self, code: int, obj=None, body: bytes | None = None, ctype="application/json; charset=utf-8", headers=None):
+    def _send(self, code: int, obj=None, body: bytes | None = None, ctype="application/json; charset=utf-8", headers=None, video=False):
       if body is None:
         body = json.dumps(obj, ensure_ascii=False).encode()
       self.send_response(code)
@@ -418,7 +440,13 @@ def make_handler(app: App):
       for k, v in (headers or {}).items():
         self.send_header(k, v)
       self.end_headers()
-      self.wfile.write(body)
+      if video:
+        def rate():
+          return getattr(app.collector, "video_rate", 2 * 1024**2) if app.transfer.healthy() else 0
+        if not send_video(self.wfile.write, body, rate):
+          self.close_connection = True
+      else:
+        self.wfile.write(body)
 
     def _body(self) -> dict:
       n = int(self.headers.get("Content-Length") or 0)
@@ -653,12 +681,20 @@ def make_handler(app: App):
           return self._send(200, app.transfer.configure(self._token(), body))
         if path in ("/api/ai-log/next", "/api/ai-log/ack"):
           ack = body["key"] if path.endswith("/ack") else None
-          piece = app.transfer.phone(self._token(), ack, body.get("protocol", 1))
-          headers = {"X-Junpilot-Onroad": "1" if app.dev.is_onroad() else "0"}
-          if not piece:
-            return self._send(200, {"ok": True}, headers=headers)
-          key, data = piece
-          return self._send(200, body=data, ctype="application/octet-stream", headers={**headers, "X-Junpilot-Piece": key})
+          if ack is None and not app.piece_lock.acquire(blocking=False):
+            return self._send(409, {"error": "전송 중"})
+          try:
+            piece = app.transfer.phone(self._token(), ack, body.get("protocol", 1))
+            driving = app.dev.is_onroad()
+            headers = {"X-Junpilot-Onroad": "1" if driving else "0"}
+            if not piece:
+              return self._send(200, {"ok": True}, headers=headers)
+            key, data = piece
+            return self._send(200, body=data, ctype="application/octet-stream",
+                              headers={**headers, "X-Junpilot-Piece": key}, video=driving and ".hevc.jp" in key)
+          finally:
+            if ack is None:
+              app.piece_lock.release()
         if path == "/api/pair_code":
           return self._send(200, {"code": app.new_trusted_code(), "minutes": PAIR_WINDOW // 60})
         if path == "/api/gdrive/login":

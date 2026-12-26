@@ -149,9 +149,39 @@ def live_transfer_healthy(sm):
     return False
 
 
+def live_video_rate(sm):
+  """On-road video bytes/s. Never infer spare capacity from missing temperature."""
+  if not live_transfer_healthy(sm):
+    return 0
+  d = sm['deviceState']
+  temps = [getattr(d, 'maxTempC', 0), *getattr(d, 'cpuTempC', ()), *getattr(d, 'gpuTempC', ())]
+  peak = max((t for t in temps if math.isfinite(t) and t > 0), default=0)
+  drop = sm['modelV2'].frameDropPerc
+  if not peak or peak >= 80 or drop >= 1 or d.thermalStatus.raw == 1:
+    return 512 * 1024
+  if peak >= 75 or drop >= 0.5:
+    return 1024 * 1024
+  return 2 * 1024 * 1024
+
+
+class VideoBudget:
+  def __init__(self):
+    self.rate = self.recover_at = 0
+
+  def update(self, target, now):
+    # Fall immediately, require five continuous seconds before increasing.
+    if target <= self.rate:
+      self.recover_at = now + 5
+      self.rate = target
+    elif now >= self.recover_at:
+      self.rate = target
+    return self.rate
+
+
 class Collector:
   def __init__(self, broadcaster: Broadcaster, issue_log=None):
     self.bc = broadcaster
+    self.video_budget = VideoBudget()
     self.tracker = DriveTracker(save_dir=drives_dir())
     self.last_state: dict = {}
     self.last_calibration: dict = {}
@@ -192,7 +222,9 @@ class Collector:
       if not sm.seen['deviceState']:
         continue
       # Keep telemetry out of the HTTP worker. A stale sample disables live transfer.
-      self.transfer_until = now + 0.5 if live_transfer_healthy(sm) else 0
+      target = live_video_rate(sm)
+      self.video_rate = self.video_budget.update(target, now)
+      self.transfer_until = now + 0.5 if self.video_rate else 0
       # P단 정차 판단은 다른 처리와 분리 (아래에서 오류가 나도 설정 잠금 판단은 계속 돌아야 함)
       try:
         if sm.seen['carState'] and sm.alive['carState']:

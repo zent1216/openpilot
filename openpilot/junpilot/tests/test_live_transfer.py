@@ -96,6 +96,84 @@ def test_disconnect_reboot_tail_and_drive_manifest(env,monkeypatch):
   assert app.transfer.next_piece() is None
 
 
+def test_adaptive_video_budget():
+  from types import SimpleNamespace as NS
+  from openpilot.junpilot.collector import live_video_rate, VideoBudget
+  class SM(dict):
+    alive = valid = {"deviceState": True, "modelV2": True}
+  dev = NS(thermalStatus=NS(raw=0), cpuTempC=[65], gpuTempC=[70])
+  model = NS(frameDropPerc=0)
+  sm = SM(deviceState=dev, modelV2=model)
+  mib = 1024**2
+  budget = VideoBudget()
+  assert budget.update(live_video_rate(sm), 100) == 2*mib
+  dev.gpuTempC = [75]
+  assert budget.update(live_video_rate(sm), 101) == mib
+  dev.maxTempC = 80
+  assert budget.update(live_video_rate(sm), 102) == mib//2
+  dev.maxTempC = 60
+  dev.gpuTempC = [60]
+  assert budget.update(live_video_rate(sm), 106) == mib//2
+  assert budget.update(live_video_rate(sm), 107) == 2*mib
+  for drop, limit in [(0.5, mib), (1, mib//2), (2, 0), (float("nan"), 0)]:
+    model.frameDropPerc = drop
+    assert live_video_rate(sm) == limit
+  model.frameDropPerc = 0
+  dev.thermalStatus.raw = 2
+  assert live_video_rate(sm) == 0
+  assert live_video_rate({}) == 0
+
+
+def test_pacing_changes_within_a_piece():
+  from openpilot.junpilot.web.server import send_video
+  block = 64 * 1024
+  elapsed = [0.]
+  out = bytearray()
+  def sleep(dt):
+    elapsed[0] += dt
+  def rate():
+    return 2 * 1024**2 if len(out) < block else 512 * 1024
+  data = b'x' * (3 * block + 9)
+  assert send_video(out.extend, data, rate, lambda: elapsed[0], sleep)
+  assert out == data
+  assert elapsed[0] == pytest.approx(1/32 + (2*block + 9)/(512*1024))
+  out.clear()
+  assert not send_video(out.extend, data, lambda: 0 if out else rate(), lambda: elapsed[0], sleep)
+  assert len(out) == block
+
+
+def test_http_interrupted_video_retries_same_piece(env, monkeypatch):
+  import requests
+  from openpilot.junpilot.web import server
+  app, dev, base = env
+  client = paired(app, base)
+  api = base + "/api/ai-log"
+  assert client.post(api, json={"mode":"phone", "protocol":2}).ok
+  recording(dev)
+  data = b"x" * 131072
+  (dev.root / f"{ROUTE}--0" / "fcamera.hevc").write_bytes(data)
+  app.transfer.archive.mark("mark")
+  app.transfer.healthy = lambda: True
+  original = server.send_video
+  def interrupt(write, body, rate):
+    write(body[:65536])
+    return False
+  monkeypatch.setattr(server, "send_video", interrupt)
+  with pytest.raises(requests.exceptions.ChunkedEncodingError):
+    for _ in range(6):
+      response = client.post(api+"/next", json={"protocol":2})
+      key = response.headers["X-Junpilot-Piece"]
+      assert client.post(api+"/ack", json={"protocol":2, "key":key}).ok
+  pending = app.transfer.live_pending[0]
+  monkeypatch.setattr(server, "send_video", original)
+  app.transfer.healthy = lambda: False
+  assert "X-Junpilot-Piece" not in client.post(api+"/next", json={"protocol":2}).headers
+  app.transfer.healthy = lambda: True
+  retry = client.post(api+"/next", json={"protocol":2})
+  assert retry.headers["X-Junpilot-Piece"] == pending
+  assert retry.content == data
+
+
 def test_wrong_phone_and_locked_segment(env):
   app,dev,_=env
   t=app.transfer
