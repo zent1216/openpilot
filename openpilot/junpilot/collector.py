@@ -122,6 +122,42 @@ def display_inputs(sm, now: float) -> dict:
     result["display_gas_pct"] = round(gas * 100)
   return result
 
+
+CAR_HALF_WIDTH = 1.895 / 2   # PV5 차폭 (거울 제외)
+_view = [1.0, 0.0]
+
+
+def _view_scale() -> float:
+  """PV5는 카메라가 높아 모델이 거리를 약 10% 작게 본다. '카메라 높이 맞추기'가 꺼져 있으면 표시할 때만 되돌린다."""
+  now = time.monotonic()
+  if _view[1] == 0.0 or now - _view[1] > 2.0:
+    _view[1] = now
+    try:
+      from openpilot.junpilot.cam_height import KEY, SQUEEZE
+      _view[0] = 1.0 if store.get_settings().get(KEY, False) else SQUEEZE
+    except Exception:
+      _view[0] = 1.0
+  return _view[0]
+
+
+def display_lane(sm, now: float) -> dict:
+  """보조 화면 표시 전용: 차 옆면에서 양쪽 차선까지 남은 거리(cm). 안 보이는 쪽은 뺀다. 조향에는 쓰지 않음."""
+  if not fresh(sm, "modelV2", now):
+    return {}
+  md = sm["modelV2"]
+  lines, probs = md.laneLines, md.laneLineProbs
+  if len(lines) < 3 or len(probs) < 3:
+    return {}
+  result = {}
+  for key, i, side in (("display_lane_l", 1, -1.0), ("display_lane_r", 2, 1.0)):  # 차선 y는 오른쪽이 +
+    if len(lines[i].y) == 0 or not probs[i] >= 0.5:
+      continue
+    y = float(lines[i].y[0])
+    if math.isfinite(y):
+      result[key] = max(0, min(255, round((side * y / _view_scale() - CAR_HALF_WIDTH) * 100)))
+  return result
+
+
 PARKED_FILE = "/dev/shm/junpilot_parked"  # 매니저가 보고 P단 정차 중에도 업데이트 프로그램을 돌림
 
 
@@ -262,7 +298,7 @@ class Collector:
       self.tracker.checkpoint()
     if snap.t - self._last_state_t >= STATE_INTERVAL:
       self._last_state_t = snap.t
-      self.last_state = dict(state_json(snap), **display_inputs(sm, snap.t),
+      self.last_state = dict(state_json(snap), **display_inputs(sm, snap.t), **display_lane(sm, snap.t),
                              traffic=self.traffic.state, scene=scene_json(sm, snap.t), dark=self.ambient.get(snap.t))
       self.bc.publish("state", self.last_state)
 
