@@ -91,6 +91,9 @@ def test_partial_send_stops_and_restores_timeout(stop, monkeypatch):
     def settimeout(self, value):
       self.timeout = value
 
+    def fileno(self):
+      return -1   # 진짜 소켓이 아님: 리눅스에서 송신 대기량 조회가 실패하는 경우와 같음
+
     def send(self, view):
       assert self.timeout == server.PIECE_STALL
       if self.sent:
