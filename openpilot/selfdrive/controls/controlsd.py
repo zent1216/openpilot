@@ -540,6 +540,7 @@ class Controls:
       CC.cruiseControl.junpilotTargetSpeed = float(jp_target) if CC.enabled else 0.0
       CC.cruiseControl.junpilotTargetReason = int(self.jp_speed.reason) if (CC.enabled and jp_target > 0) else 0
       CC.cruiseControl.junpilotTurnYieldSpeed = float(self.jp_speed.settings.get("turn_yield_kph", 30)) / 3.6
+      CC.cruiseControl.junpilotQuickYield = bool(self.jp_speed.settings.get("quick_yield", False))
       from openpilot.junpilot import cluster_test
       CC.cruiseControl.junpilotClusterTest = cluster_test.current_step(CS.vEgo)
       base_gap = int(self.jp_speed.settings.get("follow_gap", 0))  # 0이면 차간거리 건드리지 않음
