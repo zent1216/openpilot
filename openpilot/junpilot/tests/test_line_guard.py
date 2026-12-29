@@ -78,19 +78,19 @@ def test_controlsd_hands_fixed_lines_to_centering():
   from openpilot.junpilot.tests.test_op_first import _method
   f = _method("selfdrive/controls/controlsd.py", "jp_lines", {"DT_CTRL": .01, "LaneChangeState": NS(off=0)})
 
-  class SM(dict):
-    updated = {"modelV2": True}
-  me = NS(sm=SM())
+  me = NS()
   cs = NS(vEgo=4., leftBlinker=False, rightBlinker=False)
 
-  def model(l, r, lp, rp, ls, rs):
-    return NS(laneLines=[NS(y=[-4.]), NS(y=[l, l]), NS(y=[r, r]), NS(y=[4.])], laneLineProbs=[0., lp, rp, 0.],
+  def model(l, r, lp, rp, ls, rs, frame=0):
+    return NS(frameId=frame, laneLines=[NS(y=[-4.]), NS(y=[l, l]), NS(y=[r, r]), NS(y=[4.])], laneLineProbs=[0., lp, rp, 0.],
               laneLineStds=[1., ls, rs, 1.], meta=NS(laneChangeState=0))
-  for _ in range(100):
-    assert f(me, cs, model(*GOOD))[4] is False
-  for _ in range(20):
-    ly, ry, lp, rp, guessed = f(me, cs, model(*RAIL))
+  for i in range(100):
+    assert f(me, cs, model(*GOOD, i))[4] is False
+  for i in range(20):
+    for _ in range(15):   # 세 곳이 100Hz로 불러도 모델 한 장은 한 번만 센다
+      ly, ry, lp, rp, guessed = f(me, cs, model(*RAIL, 100 + i))
+  assert abs(me._jp_lg.held_m - 20 * .05 * 4.) < .01
   assert guessed and abs(ly[0] + 1.25) < .02 and ry == [1.35, 1.35] and lp == rp == .92
   broken = model(*RAIL)
   del broken.laneLineStds
-  assert f(NS(sm=SM()), cs, broken) == ([-1.70, -1.70], [1.35, 1.35], .60, .92, False)   # 오류면 모델 차선 그대로
+  assert f(NS(), cs, broken) == ([-1.70, -1.70], [1.35, 1.35], .60, .92, False)   # 오류면 모델 차선 그대로

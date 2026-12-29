@@ -105,7 +105,9 @@ class Controls:
       if not hasattr(self, "_jp_lg"):
         from openpilot.junpilot.line_guard import LineGuard
         self._jp_lg = LineGuard()
-      if self.sm.updated['modelV2']:   # 모델이 새로 나올 때만 (20Hz)
+      # 모델이 새로 나올 때 한 번만 (20Hz). 가운데 맞추기 세 곳이 한 주기에 각각 부르므로 프레임 번호로 거른다
+      if model_v2.frameId != getattr(self, "_jp_lg_frame", None):
+        self._jp_lg_frame = model_v2.frameId
         stds = model_v2.laneLineStds
         changing = CS.leftBlinker or CS.rightBlinker or model_v2.meta.laneChangeState != LaneChangeState.off
         self._jp_lg.update(DT_CTRL * 5, CS.vEgo, raw[0][0], raw[1][0], raw[2], raw[3], float(stds[1]), float(stds[2]), bool(changing))
