@@ -96,6 +96,23 @@ class Controls:
         self._jp_learn_on = False
     return self._jp_learner if self._jp_learn_on else None
 
+  def jp_lines(self, CS, model_v2):
+    """가운데 맞추기들이 볼 차선 (왼쪽 y들, 오른쪽 y들, 왼쪽·오른쪽 확신도, 대신 썼는지).
+    가드레일·연석을 차선으로 착각한 줄은 반대쪽 줄과 기억한 폭으로 바꾼다 (12/29). 문제가 생기면 모델 차선 그대로."""
+    lines, probs = model_v2.laneLines, model_v2.laneLineProbs
+    raw = (list(lines[1].y), list(lines[2].y), float(probs[1]), float(probs[2]))
+    try:
+      if not hasattr(self, "_jp_lg"):
+        from openpilot.junpilot.line_guard import LineGuard
+        self._jp_lg = LineGuard()
+      if self.sm.updated['modelV2']:   # 모델이 새로 나올 때만 (20Hz)
+        stds = model_v2.laneLineStds
+        changing = CS.leftBlinker or CS.rightBlinker or model_v2.meta.laneChangeState != LaneChangeState.off
+        self._jp_lg.update(DT_CTRL * 5, CS.vEgo, raw[0][0], raw[1][0], raw[2], raw[3], float(stds[1]), float(stds[2]), bool(changing))
+      return (*self._jp_lg.fix(*raw), self._jp_lg.side != 0)
+    except Exception:
+      return (*raw, False)
+
   def jp_close_lead_center(self, CS, model_v2, model_curv: float) -> float:
     """근접 앞차 차로 중앙 유지 보정 곡률 (설정에서 끄면 0). 입력이 이상하면 0. 모듈 안 부호는 음수 = 오른쪽."""
     self._jp_center_n = getattr(self, "_jp_center_n", 0) - 1
@@ -118,13 +135,14 @@ class Controls:
       if len(lines) < 3 or len(probs) < 3 or len(lines[1].y) == 0 or len(lines[2].y) == 0:
         self._jp_center.reset()
         return 0.0
+      ly, ry, lp, rp, _ = self.jp_lines(CS, model_v2)
       lead = self.sm['radarState'].leadOne if self.sm.valid['radarState'] else None
       # 핸들 토크 + = 왼쪽 (PV5 로그로 확인)
       blocked = bool((CS.steeringPressed and CS.steeringTorque > 0) or CS.leftBlinker or CS.rightBlinker or
                      model_v2.meta.laneChangeState != LaneChangeState.off)
       return self._jp_center.update(DT_CTRL, CS.vEgo, bool(lead is not None and lead.present),
                                     float(lead.dRel) if lead is not None else 0.0,
-                                    float(lines[1].y[0]), float(lines[2].y[0]), float(probs[1]), float(probs[2]), blocked, model_curv,
+                                    float(ly[0]), float(ry[0]), lp, rp, blocked, model_curv,
                                     bool(CS.steeringPressed and CS.steeringTorque < 0))
     except Exception:
       return 0.0
@@ -229,12 +247,13 @@ class Controls:
       lines, probs = model_v2.laneLines, model_v2.laneLineProbs
       if len(lines) < 3 or len(probs) < 3 or len(lines[1].y) == 0 or len(lines[2].y) == 0:
         return 0.0
-      ly, ry = float(lines[1].y[0]), float(lines[2].y[0])
+      lys, rys, lp, rp, _ = self.jp_lines(CS, model_v2)
+      ly, ry = float(lys[0]), float(rys[0])
       if not (math.isfinite(ly) and math.isfinite(ry) and math.isfinite(model_curv)):
         return 0.0
       lane_change = model_v2.meta.laneChangeState != LaneChangeState.off
       return self._jp_lane.update(DT_CTRL, CS.vEgo, True, self._jp_lane_on, self._jp_lane_off, ly, ry,
-                                  float(probs[1]), float(probs[2]), model_curv, bool(CS.leftBlinker or CS.rightBlinker),
+                                  lp, rp, model_curv, bool(CS.leftBlinker or CS.rightBlinker),
                                   lane_change, bool(CS.steeringPressed or hold))
     except Exception:
       return 0.0
@@ -268,10 +287,11 @@ class Controls:
       if len(lines) < 3 or len(probs) < 3 or len(lines[1].y) == 0 or len(lines[2].y) == 0 or not math.isfinite(model_curv):
         return ll.update(DT_CTRL, CS.vEgo, False, self._jp_ll_on, 0.0, [], [], [], [], 0.0, 0.0, False, False, False)
       lane_change = model_v2.meta.laneChangeState != LaneChangeState.off
+      ly, ry, lp, rp, guessed = self.jp_lines(CS, model_v2)
       return ll.update(DT_CTRL, CS.vEgo, lat_active, self._jp_ll_on, model_curv,
-                       list(lines[1].x), list(lines[1].y), list(lines[2].x), list(lines[2].y),
-                       float(probs[1]), float(probs[2]), bool(CS.leftBlinker or CS.rightBlinker), lane_change,
-                       bool(CS.steeringPressed))
+                       list(lines[1].x), ly, list(lines[2].x), ry, lp, rp,
+                       bool(CS.leftBlinker or CS.rightBlinker), lane_change,
+                       bool(CS.steeringPressed), learn=not guessed)
     except Exception:
       return 0.0
 

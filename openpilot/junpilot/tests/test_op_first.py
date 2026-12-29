@@ -50,7 +50,7 @@ class _LL:
     self.calls = []
     self.dirty = False
 
-  def update(self, dt, v, active, enabled, *a):
+  def update(self, dt, v, active, enabled, *a, **k):
     self.calls.append(enabled)
     return 0.001 if enabled else 0.0
 
@@ -71,7 +71,8 @@ def test_switch_does_not_turn_off_center_learn(tmp_path, monkeypatch):
   for learn, on, expect in ((True, False, 0.001), (True, True, 0.001), (False, True, 0.0)):
     store.set_settings({"center_learn": learn, "op1_first": on})
     ll = _LL()
-    self = types.SimpleNamespace(_jp_ll=ll, _jp_ll_save=0)
+    self = types.SimpleNamespace(_jp_ll=ll, _jp_ll_save=0,
+                                 jp_lines=lambda cs, m: ([-1.7, -1.7], [1.7, 1.7], 0.9, 0.9, False))
     assert f(self, cs, model, 0.0, True) == expect
     assert ll.calls[-1] is learn
 

@@ -279,8 +279,8 @@ class LaneLearn:
 
   def update(self, dt: float, v: float, active: bool, enabled: bool, model_curv: float,
              left_x, left_y, right_x, right_y, left_p: float, right_p: float,
-             blinker: bool, lane_change: bool, pressed: bool) -> float:
-    """더할 곡률(1/m, 오파 규칙: + 오른쪽)."""
+             blinker: bool, lane_change: bool, pressed: bool, learn: bool = True) -> float:
+    """더할 곡률(1/m, 오파 규칙: + 오른쪽). learn=False: 짐작한 차선이라 되돌리기만 하고 칸에는 쌓지 않음."""
     self.t += dt
     self.press_cool = max(self.press_cool - dt, 0.0)
     if not active or not enabled:
@@ -324,7 +324,7 @@ class LaneLearn:
 
     # 차로를 잃거나 바꾸는 순간의 개입은 이전 차로에 학습하지 않는다.
     turning = abs(model_curv) > TURN_CURV
-    if pressed and not self.press_prev and not release and not turning:
+    if pressed and not self.press_prev and not release and not turning and learn:
       self._on_press()
     self.press_prev = pressed
 
@@ -348,14 +348,15 @@ class LaneLearn:
         step = ki * bk["g"] * w * self.err_f * dt
         if step * bk["c"] < 0.0:  # 배운 값이 지나쳐 반대쪽으로 넘어갔으면 더 빨리 되돌린다 (12/25)
           step *= UNLEARN
-        if not (step * bk["c"] > 0.0 and abs(bk["c"]) >= c_lim):
+        if learn and not (step * bk["c"] > 0.0 and abs(bk["c"]) >= c_lim):
           bk["c"] = min(max(bk["c"] + step, -C_MAX), C_MAX)
         c_mix += w * bk["c"]
-      b = self._bin(key)
-      b["n"] += 1
-      b["err_sum"] += err
-      self._check(b, err)
-      self.dirty = True
+      if learn:
+        b = self._bin(key)
+        b["n"] += 1
+        b["err_sum"] += err
+        self._check(b, err)
+        self.dirty = True
       self._toward(min(max(c_mix + KP * self.err_f, -A_MAX), A_MAX), dt)
     elif pressed or turning or release:
       decaying = True
