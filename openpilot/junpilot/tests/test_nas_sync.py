@@ -48,3 +48,42 @@ def test_failure_retries_later(tmp_path, monkeypatch):
   st = nas_sync.public_status()
   assert st["last_error"] == "URLError" and "secret" not in st["last_error"]
   assert nas_sync.sync_once(post=lambda u, b: {}) == 1
+
+
+def test_issue_list_goes_with_drive_logs(tmp_path, monkeypatch):
+  import json
+
+  from openpilot.junpilot import store
+  from openpilot.junpilot.issues import IssueLog
+  monkeypatch.setenv("JUNPILOT_DIR", str(tmp_path))
+  nas_sync.set_config(URL)
+  log = IssueLog()
+  log.add("mark", 10.0, {"note": "왼쪽으로 붙음"})
+  log.flush(0.0, force=True)
+  p = os.path.join(store.data_dir(), "issues.json")
+  sent = []
+
+  def post(u, b):
+    sent.append((u, b))
+  assert nas_sync.sync_once(post=post) == 0            # 방금 바뀜 (주행 중일 수 있음)
+  os.utime(p, (os.path.getmtime(p) - 500,) * 2)
+  assert nas_sync.sync_once(post=post) == 1 and nas_sync.sync_once(post=post) == 0
+  url, body = sent[0]
+  head = json.loads(body)
+  assert url == URL + "/issues" and head["fields"] == shadow_log.FIELDS and body.count(b"\n") == 1
+  assert "왼쪽으로 붙음" in head["text"][1] and head["issues"][0]["type"] == "mark"
+  assert head["settings"]["center_learn"] is True
+  assert "ingest" not in body.decode() and "example" not in body.decode()   # 주소·토큰은 싣지 않음
+
+
+def test_broken_issue_list_does_not_block_drive_logs(tmp_path, monkeypatch):
+  from openpilot.junpilot import store
+  monkeypatch.setenv("JUNPILOT_DIR", str(tmp_path))
+  nas_sync.set_config(URL)
+  _file(tmp_path)
+  store.save("issues.json", {"items": []})
+  p = os.path.join(store.data_dir(), "issues.json")
+  os.utime(p, (1, 1))
+  monkeypatch.setattr(nas_sync, "notes_body", lambda v="": 1 / 0)
+  assert nas_sync.sync_once(post=lambda u, b: {}) == 1
+  assert nas_sync.public_status()["last_error"] == "ZeroDivisionError"
