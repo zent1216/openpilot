@@ -79,7 +79,7 @@ JUNPILOT_SETTINGS = {
   "turn_yield_kph": {"type": "int", "default": 30, "min": 0, "max": 40,
                      "label": "방향등 켜고 회전할 때 핸들 넘기기 (km/h 이하)", "ready": True},
   # 넥스트 전용 (12/27): 운전자와 힘겨루기 줄이기 (opendbc carcontroller 빠른 양보)
-  "quick_yield": {"type": "bool", "default": False, "label": "핸들 돌리면 바로 넘겨주고 같이 돌리기 (시험)", "ready": True},
+  "quick_yield": {"type": "bool", "default": False, "label": "핸들 나눠 잡기: 미는 만큼만 비켜 주기 (시험)", "ready": True},
   "steer_timing": {"type": "choice", "default": 2, "choices": ["더 일찍", "조금 일찍", "기본", "조금 늦게", "더 늦게"],
                    "label": "조향 시점 · 커브를 일찍 파고들면 늦게", "ready": True},
   # 차로 안 좌우 위치: 모델이 한쪽으로 붙어 가는 버릇을 천천히 되돌리고, 콤마4 장착 위치만큼 목표를 옮김
